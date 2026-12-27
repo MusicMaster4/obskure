@@ -46,6 +46,7 @@ env:
   BETA_TAG: channel-testing
   BETA_INSTALLER: obskure-testing-setup.exe
   BUN_VERSION: 1.3.8
+  RUST_VERSION: 1.94.0
 
 jobs:
   check:
@@ -90,6 +91,8 @@ jobs:
         run: bun scripts/apply-version.mjs --version "${{ steps.version.outputs.version }}"
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -141,6 +144,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

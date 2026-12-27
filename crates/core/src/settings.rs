@@ -32,7 +32,7 @@ pub struct VaultSettings {
     /// Minutes without input. 1 to 240.
     pub auto_lock_minutes: u32,
     pub code_for_secrets: CodePolicy,
-    /// 10 to 120.
+    /// 10 to 120, or 0 to never clear it.
     pub clipboard_seconds: u32,
     /// Fill on page load, exact address only.
     pub autofill: bool,
@@ -78,7 +78,7 @@ impl VaultSettings {
             next.auto_lock_minutes = m;
         }
         if let Some(s) = patch.clipboard_seconds {
-            if !CLIPBOARD.contains(&s) {
+            if s != 0 && !CLIPBOARD.contains(&s) {
                 return Err(Error::Invalid("clipboardSeconds"));
             }
             next.clipboard_seconds = s;
@@ -103,9 +103,11 @@ impl VaultSettings {
         self.auto_lock_minutes = self
             .auto_lock_minutes
             .clamp(*AUTO_LOCK.start(), *AUTO_LOCK.end());
-        self.clipboard_seconds = self
-            .clipboard_seconds
-            .clamp(*CLIPBOARD.start(), *CLIPBOARD.end());
+        if self.clipboard_seconds != 0 {
+            self.clipboard_seconds = self
+                .clipboard_seconds
+                .clamp(*CLIPBOARD.start(), *CLIPBOARD.end());
+        }
         self.default_email = default_email(&self.default_email).unwrap_or_default();
         self
     }
@@ -199,6 +201,14 @@ mod tests {
             ),
             (240, 10, false, false)
         );
+        let never = base
+            .apply(&SettingsPatch {
+                clipboard_seconds: Some(0),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(never.clipboard_seconds, 0);
+        assert_eq!(never.clamped().clipboard_seconds, 0, "survives a reload");
         let wild = VaultSettings {
             auto_lock_minutes: 0,
             clipboard_seconds: 999,

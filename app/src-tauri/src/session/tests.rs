@@ -465,6 +465,30 @@ fn copy_text_only_while_onboarding_or_open() {
 }
 
 #[test]
+fn a_copy_stays_after_locking_when_clearing_is_off() {
+    let r = rig("clipoff");
+    let (totp, _) = onboard(&r);
+    r.session.copy_text("cleared").unwrap();
+    r.session.lock();
+    assert_eq!(r.board.text(), None);
+
+    unlock(&r, &totp);
+    r.session.copy_text("pending").unwrap();
+    let off = SettingsPatch {
+        clipboard_seconds: Some(0),
+        ..Default::default()
+    };
+    r.session.set_vault_settings(&off).unwrap();
+    r.session.lock();
+    assert_eq!(r.board.text(), Some(("pending".into(), true)));
+
+    unlock(&r, &totp);
+    r.session.copy_text("kept").unwrap();
+    r.session.lock();
+    assert_eq!(r.board.text(), Some(("kept".into(), true)));
+}
+
+#[test]
 fn lock_during_slow_work_applies_when_it_returns() {
     let r = rig("busy");
     let (totp, _) = onboard(&r);

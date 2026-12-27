@@ -48,7 +48,7 @@ function identity() {
 function manifest() {
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const { version, versionName } = manifestVersion(pkg.version);
-  const { key } = identity();
+  const { key, id } = identity();
   const icons = (phase, sizes) => Object.fromEntries(sizes.map((s) => [s, `icons/${phase}-${s}.png`]));
   return {
     manifest_version: 3,
@@ -74,7 +74,8 @@ function manifest() {
     },
     permissions: ["nativeMessaging", "storage", "alarms"],
     content_security_policy: { extension_pages: CSP },
-    externally_connectable: { ids: [] },
+    // Only ourselves, so nobody: without this any extension could connect, and Chrome warns about an empty list.
+    externally_connectable: { ids: [id] },
   };
 }
 

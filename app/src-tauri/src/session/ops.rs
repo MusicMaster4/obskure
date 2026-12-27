@@ -33,7 +33,7 @@ impl Session {
         self.with_vault(|v, _| v.otp(id).map_err(Into::into))
     }
 
-    /// Puts a field on the clipboard. Returns how long it stays.
+    /// Puts a field on the clipboard. Returns how long it stays, 0 for until replaced.
     pub fn copy(&self, id: &str, field: CopyField) -> ApiResult<u32> {
         self.with_vault(|v, _| {
             let value = v.copy_value(id, field)?;
@@ -168,6 +168,9 @@ impl Session {
             }
             v.set_settings(patch).map_err(Into::into)
         })?;
+        if patch.clipboard_seconds == Some(0) {
+            self.clipboard.keep();
+        }
         // A connected extension reads `autofill` from `status`, which it asks again after
         // an items push.
         self.emit(Effects {

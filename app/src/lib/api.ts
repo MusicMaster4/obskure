@@ -183,7 +183,7 @@ export interface Settings {
   autoLockMinutes: number;
   /** When a reveal or copy asks for the authenticator code again. */
   codeForSecrets: "always" | "five_minutes" | "unlock_only";
-  /** 10 to 120. */
+  /** 10 to 120, or 0 to never clear it. */
   clipboardSeconds: number;
   /** Fill on page load, exact address only. */
   autofill: boolean;
@@ -223,7 +223,7 @@ export interface Events {
   /** Any change to items. Reload the list. */
   items: null;
   browser: BrowserStatus;
-  /** Null when cleared. */
+  /** Null when cleared, or when it no longer will be. */
   clipboard: { clearsAt: number; seconds: number } | null;
   update: UpdateStatus;
   /** Another window or the extension asked to show an item. */

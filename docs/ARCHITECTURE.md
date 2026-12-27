@@ -87,7 +87,7 @@ Lost phone or new computer: `recover_begin(path?, password, recoveryKey)` opens 
 - Process DACL denies `PROCESS_VM_READ`, `VM_WRITE`, `VM_OPERATION`, `CREATE_THREAD`, `DUP_HANDLE`, `WRITE_DAC` and `WRITE_OWNER` to other processes of the same user, and the thread rights that would get around it. Mitigation policies: no remote images, no legacy extension points. `SetDefaultDllDirectories` to system and app folder.
 - Window is excluded from screen capture. DevTools and the context menu are off.
 - WebView: incognito, strict CSP (`default-src 'none'`), navigation handler that blocks everything but the app origin, and a dead proxy so the renderer could not reach the network even if something asked it to.
-- Clipboard: written from Rust with the "exclude from history", "exclude from cloud" and "exclude from monitors" formats, cleared after `clipboardSeconds` only if it still holds our value.
+- Clipboard: written from Rust with the "exclude from history", "exclude from cloud" and "exclude from monitors" formats, cleared after `clipboardSeconds` and on lock, only if it still holds our value; 0 means never.
 - Debug builds skip capture exclusion, the environment cleanup and the WER exclusion so they can be tested. They use `%APPDATA%\Obskure Dev` (or `OBSKURE_DATA_DIR`), the pipe name `obskure-dev`, and never touch the real vault. Release builds ignore `OBSKURE_*`.
 
 ## Install and update

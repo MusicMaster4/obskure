@@ -63,7 +63,7 @@ Request `{i, op, ...}`, reply `{i, ok:true, ...}` or `{i, ok:false, error}`. `er
 | `keep` | `url, password` | `{}`. A password this connection generated without `url` (the last 8, each once) goes into the page: kept in the recent passwords for that host. Any other password is `invalid`. |
 | `emails` | `url` | `{default, emails}`. `default` is the address from Settings or null. `emails` are the addresses most used in the vault, at most 4, without the default. |
 | `search` | `q` | `{items:[{id,title,username,host,otp}]}`, max 50, `q:""` lists recent |
-| `copy` | `id, field:"username"\|"password"\|"otp"` | `{seconds}`. The app writes the clipboard, the extension never sees the value. A password follows the "Ask for the code again" setting. |
+| `copy` | `id, field:"username"\|"password"\|"otp"` | `{seconds}`, 0 when it is not cleared. The app writes the clipboard, the extension never sees the value. A password follows the "Ask for the code again" setting. |
 | `open` | `id?` | `{}` |
 | `lock` | | `{}` |
 

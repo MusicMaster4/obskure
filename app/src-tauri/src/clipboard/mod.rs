@@ -1,5 +1,5 @@
 //! Copying secrets: written from Rust, cleared after `clipboardSeconds` only if the
-//! clipboard still holds our value, and cleared on lock.
+//! clipboard still holds our value, and cleared on lock. With 0 seconds it is left alone.
 
 mod win;
 
@@ -10,7 +10,7 @@ pub use win::WinBoard;
 use obskure_core::Clock;
 use serde::Serialize;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The system clipboard. A trait so the timing can be tested without it.
 pub trait Board: Send + Sync {
@@ -54,14 +54,19 @@ impl Clipboard {
         }
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Option<Held>> {
+    fn held(&self) -> MutexGuard<'_, Option<Held>> {
         self.held.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Copies a secret and starts its timer.
-    pub fn copy_secret(&self, text: &str, seconds: u32) -> io::Result<Copied> {
+    /// Copies a secret and starts its timer. With 0 seconds it stays until something
+    /// replaces it, lock and quit included.
+    pub fn copy_secret(&self, text: &str, seconds: u32) -> io::Result<Option<Copied>> {
         let mut held = self.held();
         let sequence = self.board.write(text, true)?;
+        if seconds == 0 {
+            self.release(held);
+            return Ok(None);
+        }
         let copied = Copied {
             clears_at: self.clock.now_ms() + u64::from(seconds) * 1000,
             seconds,
@@ -72,18 +77,27 @@ impl Clipboard {
         });
         drop(held);
         (self.on_change)(Some(copied));
-        Ok(copied)
+        Ok(Some(copied))
     }
 
-    /// Copies something that is not a secret, such as a folder path. No timer.
-    pub fn copy_plain(&self, text: &str) -> io::Result<()> {
-        let mut held = self.held();
-        self.board.write(text, false)?;
+    /// Leaves what we copied where it is: no timer, no clearing on lock.
+    pub fn keep(&self) {
+        self.release(self.held());
+    }
+
+    fn release(&self, mut held: MutexGuard<'_, Option<Held>>) {
         let had = held.take().is_some();
         drop(held);
         if had {
             (self.on_change)(None);
         }
+    }
+
+    /// Copies something that is not a secret, such as a folder path. No timer.
+    pub fn copy_plain(&self, text: &str) -> io::Result<()> {
+        let held = self.held();
+        self.board.write(text, false)?;
+        self.release(held);
         Ok(())
     }
 
@@ -196,7 +210,7 @@ mod tests {
     #[test]
     fn clears_after_its_time() {
         let (board, clock, events, clipboard) = setup();
-        let copied = clipboard.copy_secret("pw", 30).unwrap();
+        let copied = clipboard.copy_secret("pw", 30).unwrap().unwrap();
         assert_eq!(
             copied,
             Copied {
@@ -231,6 +245,34 @@ mod tests {
         clipboard.tick();
         clipboard.clear_now();
         assert_eq!(board.text(), Some(("theirs".into(), false)));
+    }
+
+    #[test]
+    fn zero_seconds_leaves_it_there() {
+        let (board, clock, events, clipboard) = setup();
+        assert_eq!(clipboard.copy_secret("pw", 0).unwrap(), None);
+        clock.advance(3_600_000);
+        clipboard.tick();
+        clipboard.clear_now();
+        assert_eq!(board.text(), Some(("pw".into(), true)), "still private");
+        assert!(events.lock().unwrap().is_empty(), "no countdown to show");
+
+        // A copy that was already counting down.
+        clipboard.copy_secret("one", 10).unwrap();
+        clipboard.keep();
+        assert_eq!(events.lock().unwrap().last(), Some(&None));
+        clock.advance(20_000);
+        clipboard.tick();
+        clipboard.clear_now();
+        assert_eq!(board.text().unwrap().0, "one");
+
+        // One replaced by a copy that stays.
+        clipboard.copy_secret("two", 10).unwrap();
+        clipboard.copy_secret("three", 0).unwrap();
+        assert_eq!(events.lock().unwrap().last(), Some(&None));
+        clock.advance(20_000);
+        clipboard.tick();
+        assert_eq!(board.text().unwrap().0, "three");
     }
 
     #[test]

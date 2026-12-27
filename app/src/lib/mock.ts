@@ -646,6 +646,7 @@ class MockBackend {
   private copied(): void {
     const seconds = this.settings.clipboardSeconds;
     window.clearTimeout(this.clipboardTimer);
+    if (!seconds) return;
     this.emit("clipboard", { clearsAt: Date.now() + seconds * SECOND, seconds });
     this.clipboardTimer = window.setTimeout(() => this.emit("clipboard", null), seconds * SECOND);
   }
@@ -947,7 +948,7 @@ class MockBackend {
       case "set_settings": {
         const patch = a.patch;
         if (patch.autoLockMinutes !== undefined && (patch.autoLockMinutes < 1 || patch.autoLockMinutes > 240)) throw fail("invalid");
-        if (patch.clipboardSeconds !== undefined && (patch.clipboardSeconds < 10 || patch.clipboardSeconds > 120)) throw fail("invalid");
+        if (patch.clipboardSeconds !== undefined && patch.clipboardSeconds !== 0 && (patch.clipboardSeconds < 10 || patch.clipboardSeconds > 120)) throw fail("invalid");
         if (patch.defaultEmail !== undefined) {
           const email = patch.defaultEmail;
           if (typeof email !== "string" || email.length > 254 || (email !== "" && !/^[^\s@]+@[^\s@]+$/.test(email))) throw fail("invalid");

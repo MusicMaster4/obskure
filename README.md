@@ -42,7 +42,7 @@ no passwords                     relay, no keys                    holds the key
 | Opening | Master password, this computer, then a 6-digit authenticator code. |
 | New computer | Master password and the 32-character recovery key. |
 | Browser | The extension stores no passwords. A page only gets the login saved for its own address, after the app checks that address. More than 10 different logins in 5 minutes locks the app. |
-| While open | Keys in locked memory, wiped on lock. Locking also closes the window and ends the processes that drew it. The window is hidden from screen capture. Copied passwords stay out of clipboard history and are cleared. |
+| While open | Keys in locked memory, wiped on lock. Locking also closes the window and ends the processes that drew it. The window is hidden from screen capture. Copied passwords stay out of clipboard history and are cleared, unless you turn clearing off. |
 | Network | None. Updates come through `gh` or `curl.exe` and must carry a valid signature. |
 
 Malware running as admin while the vault is open can still read it, as with any password manager. Other programs running as you cannot read the app's memory, but they can use this computer's TPM key: with your master password they could open the vault without the code. [SECURITY.md](SECURITY.md) lists what Obskure defends against and what it cannot.

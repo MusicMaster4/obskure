@@ -101,3 +101,18 @@ test("reloads once per version when the app has another extension version on dis
   b.setConfig({ disk: "0.3.0", update: "0.3.0" });
   await until(async () => (await reloads()) === 2, 6000, "a reload for 0.3.0");
 });
+
+test("Chrome has nothing to complain about", async () => {
+  const page = await b.context.newPage();
+  await page.goto("chrome://extensions");
+  // Chrome only collects warnings in developer mode, and only from then on.
+  const info = await page.evaluate(async (id) => {
+    await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+    await chrome.developerPrivate.reload(id, { failQuietly: true });
+    await new Promise((r) => setTimeout(r, 1000));
+    return chrome.developerPrivate.getExtensionInfo(id);
+  }, EXT_ID);
+  assert.deepEqual(info.manifestErrors.map((e) => e.message), []);
+  assert.deepEqual(info.runtimeErrors.map((e) => e.message), []);
+  await page.close();
+});

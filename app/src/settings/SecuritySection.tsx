@@ -16,7 +16,7 @@ interface Props {
 }
 
 const LOCK = [1, 5, 10, 15, 30, 60, 120, 240].map((m) => ({ value: m, label: m < 60 ? `${m} min` : `${m / 60} h` }));
-const CLIP = [10, 20, 30, 45, 60, 90, 120].map((s) => ({ value: s, label: `${s} s` }));
+const CLIP = [10, 20, 30, 45, 60, 90, 120, 0].map((s) => ({ value: s, label: s ? `${s} s` : "Never" }));
 const CODE: Array<{ value: Settings["codeForSecrets"]; label: string }> = [
   { value: "always", label: "Every time" },
   { value: "five_minutes", label: "After 5 min" },

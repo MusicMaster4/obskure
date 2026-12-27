@@ -534,6 +534,20 @@ test("default email: saved on Enter and on leaving, wrong ones explained in plac
   await seen(page.getByText("Removed."), "cleared");
 });
 
+test("clearing the clipboard can be turned off", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=security&code=unlock_only&latency=0");
+  await page.getByLabel("Clear the clipboard after").selectOption({ label: "Never" });
+  await page.getByRole("button", { name: "Browser" }).click();
+  await page.getByRole("button", { name: "Security" }).click();
+  expect((await page.getByLabel("Clear the clipboard after").inputValue()) === "0", "Never saved");
+  await page.getByRole("button", { name: "Vault", exact: true }).click();
+  await page.getByText("GitHub", { exact: true }).first().click();
+  await page.getByRole("button", { name: "marenokafor" }).click();
+  await seen(page.locator(".drow.is-copied", { hasText: "Copied" }), "row says Copied");
+  expect((await page.locator(".drow-drain").count()) === 0, "no countdown");
+  await gone(page.locator(".drow.is-copied"), "the label goes back");
+});
+
 test("settings: automatic saving, filling and the shortcut", async (page, open) => {
   await open("phase=unlocked&screen=settings&section=browser&latency=0");
   const auto = page.getByRole("switch", { name: "Save logins automatically" });

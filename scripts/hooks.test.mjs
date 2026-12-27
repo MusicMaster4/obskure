@@ -17,7 +17,17 @@ const TEST_KEY = "HKCU\\Software\\ObskureHooksTest";
 const BROWSERS = ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser", "Chromium", "Vivaldi"];
 const EXTENSION_ID = "hjeamaeppfbienbpfalmjlajogcadadp";
 
-const makensis = process.env.MAKENSIS ?? path.join(process.env.LOCALAPPDATA ?? "", "tauri", "NSIS", "Bin", "makensis.exe");
+/** The copy the Tauri CLI downloads. Newer versions put the NSIS version in the folder name. */
+function tauriMakensis() {
+  const root = path.join(process.env.LOCALAPPDATA ?? "", "tauri");
+  const found = (existsSync(root) ? readdirSync(root) : [])
+    .filter((name) => /^NSIS(-[\d.]+)?$/.test(name))
+    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+    .map((name) => path.join(root, name, "Bin", "makensis.exe"));
+  return found.find((file) => existsSync(file)) ?? path.join(root, "NSIS", "Bin", "makensis.exe");
+}
+
+const makensis = process.env.MAKENSIS ?? tauriMakensis();
 const csc = path.join(process.env.WINDIR ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
 const enabled = process.platform === "win32" && process.env.OBSKURE_NSIS_TEST === "1";
 

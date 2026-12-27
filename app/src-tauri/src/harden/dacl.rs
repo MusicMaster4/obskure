@@ -289,6 +289,36 @@ mod tests {
         );
     }
 
+    /// CI runs as an administrator with the debug privilege on, which no DACL stops. The
+    /// promise is about ordinary programs, so the test gives it up first.
+    fn give_up_debug_privilege() {
+        use windows::Win32::Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES,
+            SE_PRIVILEGE_REMOVED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut token = HANDLE::default();
+        let mut state = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Attributes: SE_PRIVILEGE_REMOVED,
+                ..Default::default()
+            }],
+        };
+        unsafe {
+            OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token).unwrap();
+            LookupPrivilegeValueW(
+                None,
+                windows::core::w!("SeDebugPrivilege"),
+                &mut state.Privileges[0].Luid,
+            )
+            .unwrap();
+            // Succeeds without doing anything when the token never had it.
+            AdjustTokenPrivileges(token, false, Some(&state), 0, None, None).unwrap();
+            let _ = CloseHandle(token);
+        }
+    }
+
     /// Applies the process DACL in a child process and checks this process can no longer
     /// read its memory but can still ask for its image name.
     #[test]
@@ -296,6 +326,7 @@ mod tests {
         if std::env::var_os("OBSKURE_DACL_CHILD").is_some() {
             return;
         }
+        give_up_debug_privilege();
         let exe = std::env::current_exe().unwrap();
         let mut child = std::process::Command::new(exe)
             .args([

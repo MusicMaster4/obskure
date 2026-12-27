@@ -15,6 +15,23 @@ opt-level = 3
 panic = "abort"
 strip = true
 
-# Argon2 at 256 MiB is unusably slow without optimisation.
-[profile.dev.package."*"]
+# Unusably slow without optimisation, Argon2 at 256 MiB above all. Only these:
+# optimising every dependency made a clean build several times slower.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.sha1]
+opt-level = 3
+[profile.dev.package.zxcvbn]
+opt-level = 3
+[profile.dev.package.p256]
+opt-level = 3
+[profile.dev.package.aes-gcm]
 opt-level = 3

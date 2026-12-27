@@ -48,6 +48,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux
+          cache-on-failure: true
 
       - name: Build the UI and the extension
         run: |
@@ -94,11 +95,11 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           components: clippy
 
-      # Restore what release runs cached, never save: a debug-only cache under
-      # this key would leave every release build cold.
+      # Restore what release runs cached, never save: pull requests should not
+      # push the release caches out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: windows
+          shared-key: windows-checks
           save-if: false
 
       - run: bun install --frozen-lockfile

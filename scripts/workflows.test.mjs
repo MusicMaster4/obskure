@@ -42,6 +42,7 @@ describe("least privilege", () => {
     expect(release.permissions).toEqual({});
     expect(ci.permissions).toEqual({});
     expect(release.jobs.check.permissions).toEqual({ contents: "read" });
+    expect(release.jobs["windows-checks"].permissions).toEqual({ contents: "read" });
     expect(release.jobs.windows.permissions).toEqual({ contents: "read" });
     expect(release.jobs.publish.permissions).toEqual({ contents: "write" });
     for (const job of Object.values(ci.jobs)) expect(job.permissions).toEqual({ contents: "read" });
@@ -84,8 +85,10 @@ describe("least privilege", () => {
 });
 
 describe("lean jobs", () => {
-  test("release: one Ubuntu job, one Windows job, one short publish job", () => {
-    expect(Object.keys(release.jobs)).toEqual(["check", "windows", "publish"]);
+  test("release: one Ubuntu job, Windows checks beside the Windows build, one short publish job", () => {
+    expect(Object.keys(release.jobs)).toEqual(["check", "windows-checks", "windows", "publish"]);
+    expect(release.jobs["windows-checks"].needs).toBe("check");
+    expect(release.jobs.windows.needs).toBe("check");
     expect(release.jobs.check["runs-on"]).toBe("ubuntu-latest");
     expect(release.jobs.windows["runs-on"]).toBe("windows-latest");
     expect(release.jobs.publish["runs-on"]).toBe("ubuntu-latest");
@@ -109,7 +112,7 @@ describe("lean jobs", () => {
   test("pull requests only restore the Windows Rust cache that releases save", () => {
     const cache = steps(ci.jobs.windows).find((s) => s.uses?.startsWith("Swatinem/rust-cache@"));
     expect(cache.with["save-if"]).toBe(false);
-    const releaseCache = steps(release.jobs.windows).find((s) => s.uses?.startsWith("Swatinem/rust-cache@"));
+    const releaseCache = steps(release.jobs["windows-checks"]).find((s) => s.uses?.startsWith("Swatinem/rust-cache@"));
     expect(cache.with["shared-key"]).toBe(releaseCache.with["shared-key"]);
   });
 });
@@ -131,7 +134,7 @@ describe("checks", () => {
       expect(linux).toContain("bun run typecheck");
       expect(linux).toContain("bun test");
       expect(linux).toContain("cargo test --locked -p obskure-core");
-      const windows = runs(workflow.jobs.windows).map((s) => s.run).join("\n");
+      const windows = runs(workflow.jobs["windows-checks"] ?? workflow.jobs.windows).map((s) => s.run).join("\n");
       // Without the feature, cargo silently leaves out the app's session and pipe tests.
       const feature = "--features obskure/test-support";
       expect(windows).toContain(`cargo clippy --locked --workspace --all-targets ${feature} -- -D warnings`);
@@ -141,7 +144,7 @@ describe("checks", () => {
   }
 
   test("the release build stamps the version before anything compiles", () => {
-    for (const job of [release.jobs.check, release.jobs.windows]) {
+    for (const job of [release.jobs.check, release.jobs["windows-checks"], release.jobs.windows]) {
       const apply = indexOf(job, (s) => s.run?.includes("scripts/apply-version.mjs"));
       const firstCargo = indexOf(job, (s) => /cargo |prepare\.mjs|tauri build|--cwd app build/.test(s.run ?? ""));
       expect(apply).toBeGreaterThanOrEqual(0);
@@ -161,8 +164,8 @@ describe("checks", () => {
 describe("publishing", () => {
   const publish = release.jobs.publish;
 
-  test("only after both builds, and only when asked to", () => {
-    expect(publish.needs).toEqual(["check", "windows"]);
+  test("only after every check and the build, and only when asked to", () => {
+    expect(publish.needs).toEqual(["check", "windows-checks", "windows"]);
     expect(publish.if).toBe("needs.check.outputs.publish == 'true'");
   });
 

@@ -277,13 +277,34 @@ fn clients_that_already_left_are_skipped() {
 fn dacl_admits_only_the_current_user() {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
+    use windows::core::HSTRING;
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
         SE_KERNEL_OBJECT,
     };
     use windows::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+    /// The text Windows writes for a descriptor, which it frees.
+    fn text_of(sd: PSECURITY_DESCRIPTOR) -> String {
+        let mut text = PWSTR::null();
+        unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut text,
+                None,
+            )
+            .unwrap();
+            let owned = text.to_string().unwrap();
+            LocalFree(Some(HLOCAL(text.0.cast())));
+            LocalFree(Some(HLOCAL(sd.0)));
+            owned
+        }
+    }
 
     let name = unique_name();
     let _listener = PipeListener::bind(&name).unwrap();
@@ -306,26 +327,21 @@ fn dacl_admits_only_the_current_user() {
         )
     };
     assert!(status.is_ok());
-    let mut text = PWSTR::null();
+
+    // Windows shortens some accounts (the built-in administrator is "LA"), so the
+    // expected text takes the same way through its parser.
+    let only_us = HSTRING::from(format!("D:P(A;;FA;;;{})", current_user_sid().unwrap()));
+    let mut expected = PSECURITY_DESCRIPTOR::default();
     unsafe {
-        ConvertSecurityDescriptorToStringSecurityDescriptorW(
-            sd,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            &only_us,
             SDDL_REVISION_1,
-            DACL_SECURITY_INFORMATION,
-            &mut text,
+            &mut expected,
             None,
         )
     }
     .unwrap();
-    let sddl = unsafe { text.to_string() }.unwrap();
-    unsafe {
-        LocalFree(Some(HLOCAL(text.0.cast())));
-        LocalFree(Some(HLOCAL(sd.0)));
-    }
-    assert_eq!(
-        sddl,
-        format!("D:P(A;;FA;;;{})", current_user_sid().unwrap())
-    );
+    assert_eq!(text_of(sd), text_of(expected));
 }
 
 #[test]

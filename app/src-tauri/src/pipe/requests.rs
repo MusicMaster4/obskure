@@ -1,0 +1,137 @@
+//! Answers to the extension's requests. Every address check happens in the vault,
+//! against the item's own addresses; the extension's word is never taken for it.
+
+use super::PipeHost;
+use crate::error::{ApiError, ApiResult};
+use crate::session::Session;
+use obskure_bridge::ops::{
+    CheckAction as WireCheck, CopyField as WireCopy, ErrorCode, MatchItem, Reply, Request,
+    SearchItem, Secret,
+};
+use obskure_core::{generate_for_site, CheckAction, CopyField};
+
+const MAX_ID: usize = 64;
+
+pub(crate) struct Context<'a> {
+    pub session: &'a Session,
+    pub host: &'a dyn PipeHost,
+    pub version: &'a str,
+    pub ext_on_disk: &'a str,
+}
+
+pub(crate) fn handle(cx: &Context<'_>, request: Request) -> Result<Reply, ErrorCode> {
+    answer(cx, request).map_err(|e| e.bridge())
+}
+
+fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
+    let session = cx.session;
+    match request {
+        Request::Status => session.with_vault(|v, _| {
+            Ok(Reply::Status {
+                version: cx.version.to_owned(),
+                ext: cx.ext_on_disk.to_owned(),
+                count: u32::try_from(v.count()).unwrap_or(u32::MAX),
+                autofill: v.autofill(),
+            })
+        }),
+        Request::Match { url } => session.with_vault(|v, _| {
+            let items = v
+                .matches(&url)?
+                .into_iter()
+                .map(|m| MatchItem {
+                    id: m.id,
+                    title: m.title,
+                    username: m.username,
+                    otp: m.otp,
+                    exact: m.exact,
+                })
+                .collect();
+            Ok(Reply::Match { items })
+        }),
+        Request::Fill { id, url } => session.with_vault(|v, _| {
+            let fill = v.fill(&id, &url)?;
+            Ok(Reply::Fill {
+                username: fill.username.clone(),
+                password: Secret::new(fill.password()),
+                otp: fill.otp.clone().map(Secret::new),
+            })
+        }),
+        Request::Otp { id, url } => session.with_vault(|v, _| {
+            let otp = v.otp_for(&id, &url)?;
+            let left_ms = otp.expires_at.saturating_sub(session.env().now());
+            Ok(Reply::Otp {
+                code: Secret::new(otp.code),
+                remaining: u32::try_from(left_ms.div_ceil(1000)).unwrap_or(u32::MAX),
+            })
+        }),
+        Request::Check {
+            url,
+            username,
+            password,
+        } => session.with_vault(|v, _| {
+            let found = v.check_login(&url, &username, password.expose())?;
+            Ok(Reply::Check {
+                action: match found.action {
+                    CheckAction::None => WireCheck::None,
+                    CheckAction::Save => WireCheck::Save,
+                    CheckAction::Update => WireCheck::Update,
+                },
+                id: found.id,
+                title: found.title,
+            })
+        }),
+        Request::Save {
+            url,
+            title,
+            username,
+            password,
+            id,
+        } => {
+            let id = session.save_login(&url, &title, &username, password.expose(), id.as_deref())?;
+            Ok(Reply::Save { id })
+        }
+        Request::Generate { length, symbols } => {
+            if !session.is_unlocked() {
+                return Err(ApiError::LOCKED);
+            }
+            let generated = generate_for_site(length, symbols)?;
+            Ok(Reply::Generate {
+                password: Secret::new(generated.value()),
+            })
+        }
+        Request::Search { q } => session.with_vault(|v, _| {
+            let items = v
+                .search(&q)?
+                .into_iter()
+                .map(|h| SearchItem {
+                    id: h.id,
+                    title: h.title,
+                    username: h.username,
+                    host: h.host,
+                    otp: h.otp,
+                })
+                .collect();
+            Ok(Reply::Search { items })
+        }),
+        Request::Copy { id, field } => {
+            let field = match field {
+                WireCopy::Username => CopyField::Username,
+                WireCopy::Password => CopyField::Password,
+                WireCopy::Otp => CopyField::Otp,
+            };
+            let seconds = session.copy(&id, field)?;
+            Ok(Reply::Copy { seconds })
+        }
+        Request::Open { id } => {
+            if id.as_ref().is_some_and(|id| id.is_empty() || id.len() > MAX_ID) {
+                return Err(ApiError::INVALID);
+            }
+            cx.host.show(id.as_deref());
+            Ok(Reply::Open {})
+        }
+        Request::Lock => {
+            session.lock();
+            Ok(Reply::Lock {})
+        }
+    }
+}

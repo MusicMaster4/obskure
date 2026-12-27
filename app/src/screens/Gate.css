@@ -1,0 +1,33 @@
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 24px 40px;
+  gap: 36px;
+}
+.gate-moon { margin-top: 8px; }
+.gate-form-slot { display: flex; justify-content: center; width: 100%; min-height: 156px; }
+.gate-form { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 340px; animation: screen-in var(--slow) var(--ease); }
+.gate-field { width: 100%; }
+.gate-field .ob-field-box { min-height: 48px; padding-left: 4px; border-radius: 12px; }
+.gate-field .ob-field-note { display: none; }
+.gate-go {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--light);
+  color: var(--on-light);
+  transition: background-color var(--fast) var(--ease), opacity var(--fast) var(--ease);
+}
+.gate-go:hover { background: color-mix(in oklab, var(--light), white 14%); }
+.gate-go:active { background: var(--light-press); }
+.gate-go:disabled { background: var(--lift); color: var(--ash); }
+.gate-title { margin: -6px 0 18px; font: 400 var(--t-xl)/1.1 var(--display); color: var(--bone); }
+.gate-note { min-height: 20px; margin: 12px 0 6px; font-size: var(--t-sm); color: var(--ash); text-align: center; font-variant-numeric: tabular-nums; }
+.gate-note-bad { color: var(--bad); }
+.gate-link:disabled { opacity: 0.4; }

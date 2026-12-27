@@ -1,0 +1,11 @@
+//! Signed by a test-only Ed25519 key (seed: 32 bytes of 0x07) that signs nothing else.
+
+pub const PUBLIC_KEY: &str = "RWQBAgMEBQYHCOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs";
+pub const OTHER_KEY: &str = "RWQREhMUFRYXGP0XJDhaoMdbZPt4zWAvodmR/ev3axPFjtcC6sg16fYY";
+pub const INSTALLER: &[u8] = b"obskure installer test bytes";
+pub const STABLE_NEW: &str = r#"{"version":"1.2.0","channel":"stable","tag":"v1.2.0","notes":"Fixes","pub_date":"2026-12-01T00:00:00Z","installer":{"name":"Obskure_1.2.0_x64-setup.exe","size":28,"sha256":"02845f64d87b399f77af435c44db00a6741a504c9ae23c7dcb783f5f467f3dcc"}}"#;
+pub const STABLE_NEW_SIG: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCHO52QMFD3VWf7dsKberTKjnTjumLD+Fa/k7azPhJB+X0h5Or8HYoNYjYFK/qj4cwmxtGZvsWAIc9+nBZUKFPQ4=\ntrusted comment: timestamp:1767000000\tfile:release.json\nnTG+zPdbHTFwJAYxeIoFlzX4KqS8xNEsmJDXT6SrAnezUXOg+zYDPATH4gyj4GmDjYn4vEEfMw9RgB4uXEKnAw==\n";
+pub const STABLE_OLD: &str = r#"{"version":"1.0.0","channel":"stable","tag":"v1.0.0","notes":"Fixes","pub_date":"2026-12-01T00:00:00Z","installer":{"name":"Obskure_1.0.0_x64-setup.exe","size":28,"sha256":"02845f64d87b399f77af435c44db00a6741a504c9ae23c7dcb783f5f467f3dcc"}}"#;
+pub const STABLE_OLD_SIG: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCELhLhtIdGMlSHyQ37UrfNA17s7LcpeN2UCB/+0GdATfy1L1RkIcuIDD3+Qzo3yNYKSSUWdPGACDXJD1s5TPJgI=\ntrusted comment: timestamp:1767000000\tfile:release.json\nidLC88SMlDe3pzEcA0MwvzNxoeynogB/+DRwSqnKnhSMJYWQfwUfQYKbkvysBYeaDDIBWbDnTAYLcPMcfQtADQ==\n";
+pub const TESTING_NEW: &str = r#"{"version":"1.2.0-testing.3","channel":"testing","tag":"v1.2.0-testing.3","notes":"Fixes","pub_date":"2026-12-01T00:00:00Z","installer":{"name":"Obskure_1.2.0-testing.3_x64-setup.exe","size":28,"sha256":"02845f64d87b399f77af435c44db00a6741a504c9ae23c7dcb783f5f467f3dcc"}}"#;
+pub const TESTING_NEW_SIG: &str = "untrusted comment: signature from minisign secret key\nRUQBAgMEBQYHCPXXWsePSgtQQlO8bpLw4w/Ukzu56sr5G7g0nAd6cJhRASyWCQa9UWbWQHNH5D49JnHsA69zjB7C3CRzvqbqlAU=\ntrusted comment: timestamp:1767000000\tfile:release.json\nxnIE6gFpKR45m/U9qyZZmKpRO/TzArsjetcdi7A7Ohqo5uzbOBL97ljPQ3LGf+PKEMzgZNY0ZrVo2uNz8xhjDA==\n";

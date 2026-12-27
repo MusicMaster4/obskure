@@ -1,0 +1,20 @@
+.update-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  margin-right: 10px;
+  padding: 0 11px 0 10px;
+  border-radius: 13px;
+  background: var(--light-wash);
+  color: var(--light);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  animation: fade-in var(--slow) var(--ease);
+  transition: background-color var(--fast) var(--ease);
+}
+.update-badge:hover { background: color-mix(in oklab, var(--light) 16%, transparent); }
+.update-dot { width: 6px; height: 6px; border-radius: 1px; background: var(--light); }
+.update-badge[data-state="downloading"] .update-dot,
+.update-badge[data-state="installing"] .update-dot { animation: update-pulse 1.2s steps(2) infinite; }
+@keyframes update-pulse { 50% { opacity: 0.25; } }

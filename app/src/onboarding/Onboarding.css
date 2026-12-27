@@ -1,0 +1,13 @@
+.steps { display: flex; gap: 5px; margin-bottom: 26px; }
+.steps > span { width: 22px; height: 3px; border-radius: 2px; background: var(--lift); transition: background-color var(--slow) var(--ease); }
+.steps > .step-done { background: color-mix(in oklab, var(--light) 45%, var(--lift)); }
+.steps > .step-now { background: var(--light); }
+
+.welcome-word { font: 400 var(--t-3xl)/1 var(--display); letter-spacing: -0.015em; color: var(--bone); margin-left: -3px; }
+.welcome-lede { margin: 18px 0 34px; }
+
+.strength-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; min-height: 18px; }
+.strength-hint { font-size: var(--t-xs); color: var(--ash); text-align: right; }
+
+.answer-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 280px; }
+.answer .ob-field-input { font-size: var(--t-lg); letter-spacing: 0.14em; text-transform: uppercase; }

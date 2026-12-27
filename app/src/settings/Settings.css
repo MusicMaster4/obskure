@@ -1,0 +1,44 @@
+.settings { display: flex; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; width: 212px; flex: none; padding: 34px 14px 24px 24px; }
+.settings-title { margin: 0 0 20px 10px; }
+.snav {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  color: var(--ash);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  text-align: left;
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.snav:hover { color: var(--bone); background: var(--shelf); }
+.snav.is-current { color: var(--bone); background: var(--shelf); }
+.snav.is-current .ob-icon { color: var(--light); }
+.settings-body { flex: 1; min-width: 0; }
+.settings-inner { max-width: 640px; padding: 34px 40px 56px 20px; }
+
+.sgroup + .sgroup { margin-top: 30px; }
+.sgroup-title { margin: 0 0 8px 2px; font-size: var(--t-xs); font-weight: 600; color: var(--ash); letter-spacing: 0.02em; }
+.sgroup-rows { display: flex; flex-direction: column; gap: 2px; }
+.srow { border-radius: var(--r-md); background: var(--shelf); }
+.srow:first-child { border-top-left-radius: var(--r-lg); border-top-right-radius: var(--r-lg); }
+.srow:last-child { border-bottom-left-radius: var(--r-lg); border-bottom-right-radius: var(--r-lg); }
+.srow-main { display: flex; align-items: center; gap: 18px; min-height: 60px; padding: 12px 14px 12px 18px; }
+.srow-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.srow-title { font-size: var(--t-md); color: var(--bone); }
+.srow-hint { font-size: var(--t-xs); color: var(--ash); line-height: 1.4; }
+.srow-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow-control { display: flex; align-items: center; gap: 4px; flex: none; }
+.srow-below { --ob-field: var(--chamber); --ob-field-filled: var(--lift); padding: 4px 18px 20px; animation: screen-in var(--slow) var(--ease); }
+.sform { display: flex; flex-direction: column; gap: 16px; max-width: 420px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sform .actions { margin-top: 4px; }
+.update-notes { padding: 12px 18px 14px; border-radius: var(--r-md); background: var(--shelf); font-size: var(--t-sm); color: var(--ash); }
+.update-notes p + p { margin-top: 4px; }
+
+@media (max-width: 940px) {
+  .settings-nav { width: 176px; padding-left: 16px; }
+  .settings-inner { padding-right: 24px; }
+}

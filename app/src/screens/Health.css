@@ -1,0 +1,18 @@
+.health { max-width: 720px; }
+.health-top { display: flex; align-items: center; gap: 36px; margin-bottom: 36px; }
+.health-score { display: flex; flex-direction: column; gap: 6px; }
+.health-number { font: 400 var(--t-3xl)/0.95 var(--display); color: var(--bone); letter-spacing: -0.02em; min-height: 0.95em; }
+.health-verdict { font-size: var(--t-lg); color: var(--bone); }
+.health-groups { display: flex; flex-direction: column; gap: 26px; }
+.hgroup-title { display: flex; align-items: center; gap: 9px; font-size: var(--t-md); font-weight: 600; color: var(--bone); }
+.hgroup-dot { width: 7px; height: 7px; border-radius: 2px; background: var(--bad); }
+.hgroup-dot[data-tone="warn"] { background: var(--warn); }
+.hgroup-count { font-size: var(--t-xs); font-weight: 500; color: var(--ash); font-variant-numeric: tabular-nums; }
+.hgroup-hint { margin: 2px 0 10px 16px; font-size: var(--t-xs); color: var(--ash); }
+.hlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px; }
+.hlist-group { padding: 4px; border-radius: var(--r-md); background: var(--night); }
+.hlist-group + .hlist-group { margin-top: 6px; }
+.hrow { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border-radius: var(--r-md); background: var(--shelf); text-align: left; transition: background-color var(--fast) var(--ease); }
+.hrow:hover { background: var(--lift); }
+.hrow-go { color: var(--ash); opacity: 0; transition: opacity var(--fast) var(--ease); }
+.hrow:hover .hrow-go, .hrow:focus-visible .hrow-go { opacity: 1; }

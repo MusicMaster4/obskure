@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Framework sign in</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form id="f">
+  <h1>Entrar</h1>
+  <label for="u">Usuário</label>
+  <input id="u" name="usuario">
+  <label for="p">Senha</label>
+  <input id="p" name="senha" type="password">
+  <button type="submit">Entrar</button>
+  <pre id="model"></pre>
+</form>
+<script>
+  // Vue's v-model and Angular's DefaultValueAccessor read the value on "input";
+  // React keeps a tracker on the node and only reports changes it did not make itself.
+  const model = { u: "", p: "", vueInputs: 0, trackerChanges: 0 };
+  const show = () => (document.getElementById("model").textContent = JSON.stringify(model));
+  for (const id of ["u", "p"]) {
+    const el = document.getElementById(id);
+    const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    let tracked = el.value;
+    Object.defineProperty(el, "value", {
+      configurable: true,
+      get() { return proto.get.call(this); },
+      set(v) { tracked = String(v); proto.set.call(this, v); },
+    });
+    el.addEventListener("input", (e) => {
+      model.vueInputs += 1;
+      model[id] = e.target.value;
+      const now = proto.get.call(el);
+      if (now !== tracked) { tracked = now; model.trackerChanges += 1; }
+      show();
+    });
+  }
+  show();
+  document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
+</script>
+</body>
+</html>

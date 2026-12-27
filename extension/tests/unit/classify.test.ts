@@ -1,0 +1,175 @@
+import { describe, expect, test } from "bun:test";
+import { classify, otpScore, usernameScore, type FieldInfo, type GroupInfo } from "../../src/content/classify";
+import { normalize } from "../../src/content/words";
+
+const f = (o: Partial<FieldInfo>): FieldInfo => ({
+  type: "text",
+  autocomplete: "",
+  hints: "",
+  inputmode: "",
+  maxLength: -1,
+  wasPassword: false,
+  visible: true,
+  ...o,
+});
+
+const pw = (o: Partial<FieldInfo> = {}) => f({ type: "password", ...o });
+const group = (fields: FieldInfo[], text = ""): GroupInfo => ({ fields, text });
+
+describe("normalize", () => {
+  test("drops accents, splits camelCase and punctuation", () => {
+    expect(normalize("Nome de Usuário")).toBe("nome de usuario");
+    expect(normalize("loginEmail")).toBe("login email");
+    expect(normalize("user_name-field")).toBe("user name field");
+    expect(normalize("Contraseña")).toBe("contrasena");
+  });
+});
+
+describe("login forms", () => {
+  test("username and password", () => {
+    const r = classify(group([f({ hints: "email" }), pw()], "Sign in"));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("a plain text field before the password is the username", () => {
+    const r = classify(group([f({ hints: "" }), pw()]));
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("Portuguese labels", () => {
+    const r = classify(group([f({ hints: "CPF ou e-mail" }), pw({ hints: "Senha" })], "Entrar"));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("a revealed password still counts as a password", () => {
+    const r = classify(group([f({ hints: "Usuário" }), f({ type: "text", wasPassword: true, hints: "senha" })], "Acessar"));
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("autocomplete wins over hints", () => {
+    const r = classify(group([f({ autocomplete: "username", hints: "x" }), pw({ autocomplete: "current-password" })]));
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("a field after the password is not the username", () => {
+    const r = classify(group([pw(), f({ hints: "captcha" })]));
+    expect(r.roles).toEqual(["current", null]);
+  });
+
+  test("hidden password fields are ignored when a visible one exists", () => {
+    const r = classify(group([f({ hints: "email" }), pw({ visible: false }), pw()]));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["username", null, "current"]);
+  });
+});
+
+describe("two-step logins", () => {
+  test("a lone email with Next is a username step", () => {
+    const r = classify(group([f({ type: "email", autocomplete: "username" })], "Next"));
+    expect(r.kind).toBe("username");
+    expect(r.roles).toEqual(["username"]);
+  });
+
+  test("Portuguese: Próximo", () => {
+    const r = classify(group([f({ hints: "E-mail ou telefone" })], "Próximo"));
+    expect(r.kind).toBe("username");
+  });
+
+  test("a password-only step", () => {
+    const r = classify(group([pw({ autocomplete: "current-password" })], "Continue"));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["current"]);
+  });
+
+  test("newsletters and search boxes are not logins", () => {
+    expect(classify(group([f({ type: "email", hints: "email" })], "Subscribe to our newsletter")).kind).toBeNull();
+    expect(classify(group([f({ hints: "Search" })], "Search")).kind).toBeNull();
+    expect(classify(group([f({ hints: "q" })], "")).kind).toBeNull();
+  });
+
+  test("a vague single text field is left alone", () => {
+    expect(classify(group([f({ hints: "comment" })], "Send")).kind).toBeNull();
+  });
+});
+
+describe("signup and change password", () => {
+  test("password and confirm is a signup", () => {
+    const r = classify(group([f({ type: "email" }), pw({ hints: "password" }), pw({ hints: "confirm password" })], "Create account"));
+    expect(r.kind).toBe("signup");
+    expect(r.roles).toEqual(["username", "new", "confirm"]);
+  });
+
+  test("new-password autocomplete is a signup", () => {
+    const r = classify(group([f({ autocomplete: "email" }), pw({ autocomplete: "new-password" })]));
+    expect(r.kind).toBe("signup");
+    expect(r.roles).toEqual(["username", "new"]);
+  });
+
+  test("names are not usernames in a signup", () => {
+    const r = classify(group([f({ hints: "First name" }), f({ hints: "Last name" }), f({ type: "email", hints: "Email" }), pw({ autocomplete: "new-password" })], "Cadastre-se"));
+    expect(r.roles).toEqual([null, null, "username", "new"]);
+  });
+
+  test("current, new and confirm is a change", () => {
+    const r = classify(group([pw({ hints: "Senha atual" }), pw({ hints: "Nova senha" }), pw({ hints: "Confirme a nova senha" })], "Alterar senha"));
+    expect(r.kind).toBe("change");
+    expect(r.roles).toEqual(["current", "new", "confirm"]);
+  });
+
+  test("three unlabeled password fields are current, new, confirm", () => {
+    const r = classify(group([pw(), pw(), pw()]));
+    expect(r.kind).toBe("change");
+    expect(r.roles).toEqual(["current", "new", "confirm"]);
+  });
+
+  test("a hidden username field is kept for a change form", () => {
+    const r = classify(group([f({ autocomplete: "username", visible: false }), pw({ autocomplete: "current-password" }), pw({ autocomplete: "new-password" })]));
+    expect(r.kind).toBe("change");
+    expect(r.roles).toEqual(["username", "current", "new"]);
+  });
+
+  test("Spanish change text with two unlabeled fields", () => {
+    const r = classify(group([pw(), pw()], "Cambiar contraseña"));
+    expect(r.kind).toBe("change");
+    expect(r.roles).toEqual(["current", "new"]);
+  });
+});
+
+describe("one-time codes", () => {
+  test("autocomplete one-time-code", () => {
+    const r = classify(group([f({ autocomplete: "one-time-code", inputmode: "numeric", maxLength: 6 })]));
+    expect(r.kind).toBe("otp");
+    expect(r.roles).toEqual(["otp"]);
+  });
+
+  test("Portuguese code label", () => {
+    expect(classify(group([f({ hints: "Código de verificação", inputmode: "numeric", maxLength: 6 })])).kind).toBe("otp");
+  });
+
+  test("six single-digit boxes", () => {
+    const boxes = Array.from({ length: 6 }, () => f({ maxLength: 1, inputmode: "numeric" }));
+    const r = classify(group(boxes));
+    expect(r.kind).toBe("otp");
+    expect(r.roles).toEqual(new Array(6).fill("otp-digit"));
+  });
+
+  test("coupon, postal and card codes are not one-time codes", () => {
+    expect(otpScore(f({ hints: "Promo code", maxLength: 6 }))).toBe(0);
+    expect(otpScore(f({ hints: "CEP", maxLength: 8, inputmode: "numeric" }))).toBe(0);
+    expect(otpScore(f({ hints: "ZIP code", maxLength: 5 }))).toBe(0);
+    expect(classify(group([f({ hints: "Gift card code" })], "Apply")).kind).toBeNull();
+  });
+});
+
+describe("username score", () => {
+  test("ranks strong signals first", () => {
+    expect(usernameScore(f({ autocomplete: "username" }))).toBeGreaterThan(usernameScore(f({ type: "email" })));
+    expect(usernameScore(f({ type: "email" }))).toBeGreaterThan(usernameScore(f({ hints: "login" })));
+    expect(usernameScore(f({ autocomplete: "given-name" }))).toBe(0);
+    expect(usernameScore(f({ autocomplete: "cc-number" }))).toBe(0);
+    expect(usernameScore(pw())).toBe(0);
+    expect(usernameScore(f({ autocomplete: "one-time-code" }))).toBe(0);
+  });
+});

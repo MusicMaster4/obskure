@@ -1,0 +1,15 @@
+.import { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.import-preview { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+.import-file { display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 14px; border-radius: var(--r-md); background: var(--chamber); color: var(--ash); }
+.import-file-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.import-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); font-size: var(--t-sm); font-weight: 500; }
+.import-source { font-size: var(--t-xs); color: var(--ash); }
+.import-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.import-counts > div { padding: 10px 14px 12px; border-radius: var(--r-md); background: var(--chamber); }
+.import-counts dt { font-size: var(--t-xs); color: var(--ash); }
+.import-counts dd { font: 400 var(--t-xl)/1.2 var(--display); color: var(--bone); font-variant-numeric: tabular-nums; }
+.import-counts > div:first-child dd { color: var(--light); }
+.import-delete { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 2px; font-size: var(--t-sm); }
+.import-delete small { display: block; font-size: var(--t-xs); color: var(--ash); }
+.import-done { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+.import-added { display: flex; align-items: center; gap: 8px; color: var(--good); font-size: var(--t-md); }

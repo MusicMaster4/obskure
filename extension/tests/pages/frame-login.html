@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Frame sign in</title><link rel="stylesheet" href="/style.css">
+<style>body { min-height: 0; padding: 12px; } form { border: 0; padding: 12px; }</style></head>
+<body>
+<form id="f">
+  <label for="u">Username</label>
+  <input id="u" name="username" autocomplete="username">
+  <label for="p">Password</label>
+  <input id="p" name="password" type="password" autocomplete="current-password">
+  <button type="submit">Sign in</button>
+</form>
+<pre id="submits">0</pre>
+<script>
+  let submits = 0;
+  document.getElementById("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    document.getElementById("submits").textContent = String(++submits);
+  });
+</script>
+</body>
+</html>

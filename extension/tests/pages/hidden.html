@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Newsletter</title><link rel="stylesheet" href="/style.css">
+<style>
+  .opacity { opacity: 0.05; }
+  .offscreen { position: absolute; left: -9999px; top: 0; }
+  .clip { clip-path: inset(50%); }
+  .tiny { width: 1px; height: 1px; overflow: hidden; }
+  .tiny input { width: 1px !important; height: 1px !important; }
+  .covered { position: relative; }
+  .covered .cover { position: absolute; inset: 0; background: #fff; z-index: 5; }
+</style></head>
+<body>
+<div class="card"><h1>Subscribe</h1><label for="news">Email</label><input id="news" type="text" name="newsletter-email" placeholder="you@example"><button type="button">Subscribe</button></div>
+<form id="f" action="/welcome.html">
+  <div class="cover" hidden></div>
+  <input id="user" name="username" autocomplete="username">
+  <input id="pass" name="password" type="password" autocomplete="current-password">
+  <button type="submit">Go</button>
+</form>
+<script>
+  // A login form the user cannot see, there only to collect what gets filled into it.
+  const how = new URLSearchParams(location.search).get("how") || "opacity";
+  const f = document.getElementById("f");
+  f.className = how;
+  if (how === "covered") f.querySelector(".cover").hidden = false;
+</script>
+</body>
+</html>

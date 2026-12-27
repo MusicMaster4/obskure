@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div id="app"></div>
+<script>
+  // A single-page app: email first, then the password in the same document.
+  const app = document.getElementById("app");
+  let email = "";
+  function stepOne() {
+    app.innerHTML = '<div class="card"><h1>Sign in</h1><label for="e">Email</label><input id="e" type="email" autocomplete="username"><button id="next" type="button">Next</button></div>';
+    document.getElementById("next").onclick = () => { email = document.getElementById("e").value; stepTwo(); };
+  }
+  function stepTwo() {
+    app.innerHTML = '<div class="card"><h1>Welcome</h1><p id="who"></p><label for="p">Password</label><input id="p" type="password" autocomplete="current-password"><button id="go" type="button">Sign in</button></div>';
+    document.getElementById("who").textContent = email;
+    document.getElementById("go").onclick = () => { app.innerHTML = '<div class="card"><h1 id="done">Signed in</h1></div>'; };
+  }
+  stepOne();
+</script>
+</body>
+</html>

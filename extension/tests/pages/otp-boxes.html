@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Verificación</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form id="f">
+  <h1>Código de verificación</h1>
+  <div class="boxes">
+    <input maxlength="1" inputmode="numeric" aria-label="Dígito 1"><input maxlength="1" inputmode="numeric" aria-label="Dígito 2"><input maxlength="1" inputmode="numeric" aria-label="Dígito 3">
+    <input maxlength="1" inputmode="numeric" aria-label="Dígito 4"><input maxlength="1" inputmode="numeric" aria-label="Dígito 5"><input maxlength="1" inputmode="numeric" aria-label="Dígito 6">
+  </div>
+  <button type="submit">Verificar</button>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());</script>
+</body>
+</html>

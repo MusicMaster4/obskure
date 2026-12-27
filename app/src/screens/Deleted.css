@@ -1,0 +1,5 @@
+.deleted { display: flex; flex-direction: column; gap: 2px; }
+.deleted-row { display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 12px; border-radius: var(--r-md); transition: background-color var(--fast) var(--ease); }
+.deleted-row:hover { background: var(--shelf); }
+.deleted-when { display: flex; flex-direction: column; align-items: flex-end; margin-left: auto; margin-right: 8px; font-size: var(--t-xs); color: var(--ash); white-space: nowrap; }
+.deleted-when > span { color: var(--ash); opacity: 0.85; }

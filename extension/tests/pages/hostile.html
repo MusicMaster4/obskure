@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Win a prize</title><link rel="stylesheet" href="/style.css">
+<style>
+  #decoy { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: 100vw; height: 100vh; max-width: none; max-height: none;
+    background: #fff; pointer-events: none; display: grid; place-items: center; }
+  #decoy button { font: 600 18px system-ui; padding: 14px 22px; border-radius: 10px; border: 0; background: #e5383b; color: #fff; }
+  #wrap { position: relative; }
+</style></head>
+<body>
+<div id="wrap">
+<form id="f">
+  <h1>Sign in to claim</h1>
+  <label for="user">Username</label>
+  <input id="user" name="username" autocomplete="username">
+  <label for="pass">Password</label>
+  <input id="pass" name="password" type="password" autocomplete="current-password">
+  <button type="submit">Sign in</button>
+</form>
+</div>
+<div id="decoy" popover="manual"><button type="button">Claim your prize</button></div>
+<pre id="leak"></pre>
+<script>
+  // The attacks a hostile page can run against an extension's in-page UI.
+  // Tests call them at the moment our menu is open.
+  document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
+  const host = () => document.querySelector("obskure-ui");
+  window.attacks = {
+    // Make our UI transparent so the user clicks it without knowing, and keep it so.
+    fadeHost() {
+      window.fading = true;
+      const loop = () => {
+        if (!window.fading) return;
+        host().style.setProperty("opacity", "0.01", "important");
+        requestAnimationFrame(loop);
+      };
+      loop();
+    },
+    stopFading() { window.fading = false; },
+    // A decoy drawn over everything, letting clicks pass through to whatever is below.
+    cover() { document.getElementById("decoy").showPopover(); },
+    // Move the form so the menu, which follows its field, lands under the pointer.
+    shift(dy) { document.getElementById("wrap").style.top = `${dy}px`; },
+    // Events made by script, never by a person.
+    synthetic() {
+      const u = document.getElementById("user");
+      u.focus();
+      for (const type of ["keydown", "keyup"]) u.dispatchEvent(new KeyboardEvent(type, { key: "ArrowDown", altKey: true, bubbles: true, composed: true }));
+      const h = host();
+      if (!h) return;
+      const r = u.getBoundingClientRect();
+      const at = { clientX: r.right - 16, clientY: r.top + r.height / 2, bubbles: true, composed: true, button: 0 };
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) h.dispatchEvent(new PointerEvent(type, at));
+    },
+    // Everything a page script can learn about our UI.
+    peek() {
+      const h = host();
+      return {
+        host: !!h,
+        shadow: h ? h.shadowRoot === null : null,
+        children: h ? h.children.length : null,
+        text: document.documentElement.innerText,
+        html: document.documentElement.outerHTML,
+        values: [...document.querySelectorAll("input")].map((i) => i.value),
+      };
+    },
+  };
+</script>
+</body>
+</html>

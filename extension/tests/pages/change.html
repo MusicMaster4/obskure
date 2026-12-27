@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Change password</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form id="f">
+  <h1>Change password</h1>
+  <input type="text" name="username" autocomplete="username" value="jubarte" hidden>
+  <label for="cur">Current password</label>
+  <input id="cur" type="password" autocomplete="current-password">
+  <label for="n1">New password</label>
+  <input id="n1" type="password" autocomplete="new-password">
+  <label for="n2">Confirm new password</label>
+  <input id="n2" type="password" autocomplete="new-password">
+  <button type="submit">Change password</button>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); document.getElementById("f").remove(); });</script>
+</body>
+</html>

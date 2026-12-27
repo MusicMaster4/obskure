@@ -1,0 +1,26 @@
+.scrim {
+  position: fixed;
+  inset: 38px 0 0 0;
+  z-index: 500;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--night) 78%, transparent);
+  animation: fade-in var(--fast) var(--ease);
+}
+.dialog {
+  width: min(380px, 100%);
+  padding: 26px 28px 24px;
+  border-radius: var(--r-lg);
+  background: var(--chamber);
+  box-shadow: var(--ob-shadow);
+  animation: dialog-in var(--slow) var(--ease);
+}
+.dialog:focus { outline: none; }
+.dialog-wide { width: min(460px, 100%); }
+.dialog-title { font: 400 var(--t-xl)/1.15 var(--display); color: var(--bone); margin-bottom: 6px; }
+.dialog-text { color: var(--ash); font-size: var(--t-sm); margin-bottom: 20px; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+@keyframes fade-in { from { opacity: 0; } }
+.dialog-error { min-height: 20px; margin-top: 10px; font-size: var(--t-xs); color: var(--bad); }

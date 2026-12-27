@@ -1,0 +1,114 @@
+import { describe, expect, test } from "bun:test";
+import { fromBase64, toBase64 } from "../../src/shared/bytes";
+import { parseContentMessage, parsePopupRequest, parseWorkerMessage } from "../../src/shared/messages";
+import { pageAddress, siteKey } from "../../src/shared/url";
+import { isReleaseVersion, manifestVersion } from "../../src/shared/version";
+import { parseReply } from "../../src/background/ops";
+
+describe("manifest version", () => {
+  test("stable and testing", () => {
+    expect(manifestVersion("1.2.3")).toEqual({ version: "1.2.3", versionName: "1.2.3" });
+    expect(manifestVersion("1.2.3-testing.4")).toEqual({ version: "1.2.3.4", versionName: "1.2.3-testing.4" });
+    expect(manifestVersion("0.1.0")).toEqual({ version: "0.1.0", versionName: "0.1.0" });
+  });
+
+  test("rejects what Chrome would", () => {
+    for (const bad of ["1.2", "1.2.3-beta.1", "1.02.3", "1.2.70000", "v1.2.3", "1.2.3-testing.", "1.2.3-testing.01"]) {
+      expect(() => manifestVersion(bad)).toThrow();
+    }
+  });
+
+  test("versions from the app", () => {
+    expect(isReleaseVersion("0.3.0-testing.2")).toBe(true);
+    expect(isReleaseVersion("<b>")).toBe(false);
+    expect(isReleaseVersion(3)).toBe(false);
+  });
+});
+
+describe("base64", () => {
+  test("round trip, padding optional, junk rejected", () => {
+    const bytes = new Uint8Array([0, 1, 2, 250, 255]);
+    expect(fromBase64(toBase64(bytes))).toEqual(bytes);
+    expect(fromBase64("AAECA/o")).toEqual(new Uint8Array([0, 1, 2, 3, 250]));
+    expect(() => fromBase64("AA-_")).toThrow();
+    expect(() => fromBase64("A")).toThrow();
+    expect(() => fromBase64("AA AA")).toThrow();
+  });
+});
+
+describe("page address", () => {
+  test("keeps scheme, host, port and path; drops query and fragment", () => {
+    expect(pageAddress("https://www.github.com/login?return_to=x&token=abc#top")).toEqual({
+      url: "https://www.github.com/login",
+      origin: "https://www.github.com",
+      host: "github.com",
+      https: true,
+    });
+    expect(pageAddress("http://localhost:8080/a")?.url).toBe("http://localhost:8080/a");
+  });
+
+  test("refuses other schemes and credentials in the address", () => {
+    for (const bad of ["chrome-extension://x/popup.html", "file:///c:/a.html", "javascript:alert(1)", "https://u:p@a.example/", "about:blank", "", 5]) {
+      expect(pageAddress(bad)).toBeNull();
+    }
+  });
+
+  test("site key for the save bar", () => {
+    expect(siteKey("login.example.com")).toBe("example.com");
+    expect(siteKey("www.itau.com.br")).toBe("itau.com.br");
+    expect(siteKey("a.b.co.uk")).toBe("b.co.uk");
+    expect(siteKey("127.0.0.1")).toBe("127.0.0.1");
+    expect(siteKey("localhost")).toBe("localhost");
+  });
+});
+
+describe("content messages are checked like page input", () => {
+  test("valid ones pass through without extra keys", () => {
+    expect(parseContentMessage({ t: "fill", id: "a1", part: "all" })).toEqual({ t: "fill", id: "a1", part: "all" });
+    expect(parseContentMessage({ t: "frame", fields: true, visible: false, loginShown: false })).toEqual({ t: "frame", fields: true, visible: false, loginShown: false });
+    expect(parseContentMessage({ t: "captured", kind: "signup", username: "me", password: "pw" })).toEqual({ t: "captured", kind: "signup", username: "me", password: "pw" });
+  });
+
+  test("anything off is dropped", () => {
+    const bad: unknown[] = [
+      null,
+      "fill",
+      { t: "fill", id: "a1", part: "all", url: "https://evil.example/" },
+      { t: "fill", id: "../x", part: "all" },
+      { t: "fill", id: "a1", part: "everything" },
+      { t: "menu", kind: "login", url: "https://evil.example/" },
+      { t: "captured", kind: "login", username: "me", password: "" },
+      { t: "captured", kind: "login", username: "me", password: "x".repeat(5000) },
+      { t: "frame", fields: "yes", visible: true, loginShown: false },
+      { t: "pair" },
+      { t: "save", url: "https://evil.example/" },
+    ];
+    for (const m of bad) expect(parseContentMessage(m)).toBeNull();
+  });
+
+  test("worker and popup messages", () => {
+    expect(parseWorkerMessage({ t: "fill", auto: true, mode: "login", username: "u", password: "p" })).not.toBeNull();
+    expect(parseWorkerMessage({ t: "fill", auto: "yes", mode: "login" })).toBeNull();
+    expect(parsePopupRequest({ i: 1, t: "site", tabId: 4 })).toEqual({ i: 1, t: "site", tabId: 4 });
+    expect(parsePopupRequest({ i: 1, t: "site" })).toBeNull();
+    expect(parsePopupRequest({ i: 0, t: "lock" })).toBeNull();
+    expect(parsePopupRequest({ i: 2, t: "generate", length: 4, symbols: true })).toBeNull();
+  });
+});
+
+describe("app replies", () => {
+  test("only known fields come through", () => {
+    expect(parseReply("match", { i: 1, ok: true, items: [{ id: "a", title: "T", username: "u", otp: false, exact: true, password: "leak" }] })).toEqual({
+      items: [{ id: "a", title: "T", username: "u", otp: false, exact: true }],
+    });
+    expect(parseReply("fill", { username: "u", password: "p", otp: null })).toEqual({ username: "u", password: "p" });
+    expect(parseReply("check", { action: "update", id: "a", title: "GitHub" })).toEqual({ action: "update", id: "a", title: "GitHub" });
+  });
+
+  test("wrong shapes throw", () => {
+    expect(() => parseReply("match", { items: [{ id: "<img>", title: "", username: "", otp: false, exact: true }] })).toThrow();
+    expect(() => parseReply("check", { action: "update", title: "x" })).toThrow();
+    expect(() => parseReply("status", { version: "1", ext: "1", count: -1, autofill: true })).toThrow();
+    expect(() => parseReply("generate", { password: "" })).toThrow();
+  });
+});

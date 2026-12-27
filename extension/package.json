@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "bun scripts/build.mjs --watch",
     "build": "bun scripts/build.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests/tsconfig.json",
+    "test": "bun test tests/unit",
+    "e2e": "node tests/e2e/run.mjs",
+    "shots": "node tests/e2e/shots.mjs"
   },
   "dependencies": {
     "@obskure/ui": "workspace:*",

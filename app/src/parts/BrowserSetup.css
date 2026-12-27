@@ -1,0 +1,39 @@
+.bsetup { display: flex; flex-direction: column; gap: 14px; }
+.bsetup-steps { display: flex; flex-direction: column; gap: 4px; }
+.bsetup-step { display: flex; gap: 14px; padding: 14px 16px 16px 14px; border-radius: var(--r-md); background: var(--chamber); }
+.bsetup-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--shelf);
+  color: var(--ash);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bsetup-step.is-done .bsetup-n { background: var(--light-wash); color: var(--light); }
+.bsetup-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; padding-top: 1px; }
+.bsetup-body > p { font-size: var(--t-sm); color: var(--bone); }
+.bsetup-path { display: flex; align-items: center; gap: 8px; width: 100%; }
+.bsetup-path .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--ash); }
+.bsetup-ok { display: flex; align-items: center; gap: 8px; color: var(--good) !important; }
+.bsetup-wait { display: flex; align-items: center; gap: 10px; color: var(--ash) !important; }
+.wait-dither {
+  width: 28px;
+  height: 8px;
+  background-image: radial-gradient(circle, var(--ash) 0.9px, transparent 1.2px);
+  background-size: 4px 4px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, black 35%, black 65%, transparent);
+  mask-image: linear-gradient(90deg, transparent, black 35%, black 65%, transparent);
+  animation: wait-drift 1s steps(4) infinite;
+}
+@keyframes wait-drift { to { background-position: 16px 0; } }
+
+.pairing { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.pairing-ask { font-size: var(--t-sm); color: var(--bone); }
+.pairing-code { font-size: 28px; line-height: 1.1; letter-spacing: 0.08em; color: var(--light); font-variant-numeric: tabular-nums; }
+.pairing-actions { display: flex; align-items: center; gap: 8px; width: 100%; }
+.pairing-time { margin-left: auto; font-size: var(--t-xs); color: var(--ash); }

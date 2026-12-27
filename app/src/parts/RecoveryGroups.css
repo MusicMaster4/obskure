@@ -1,0 +1,4 @@
+.rk { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 6px; border-radius: var(--r-md); background: var(--chamber); }
+.rk-group { position: relative; display: grid; place-items: center; height: 54px; border-radius: 7px; background: var(--shelf); }
+.rk-n { position: absolute; top: 5px; left: 7px; font-size: 10px; font-weight: 600; color: var(--ash); font-variant-numeric: tabular-nums; }
+.rk-chars { font: 400 var(--t-lg)/1 var(--mono); letter-spacing: 0.08em; color: var(--bone); padding-top: 6px; user-select: text; }

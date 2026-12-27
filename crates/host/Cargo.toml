@@ -6,4 +6,14 @@ license.workspace = true
 
 [dependencies]
 obskure-bridge = { version = "0.1.0", path = "../bridge" }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Threading"] }
+
+[dev-dependencies]
 serde_json = "1.0.157"
+
+# Has its own main: it also acts as the fake app the host starts.
+[[test]]
+name = "e2e"
+harness = false

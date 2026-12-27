@@ -1,0 +1,91 @@
+/**
+ * When to open the native link again. Every connection starts the app if it
+ * is not running, so retries only happen after a link that worked drops
+ * (an update, a restart). After "offline" or a missing host we wait for
+ * demand: the popup always tries, a page with a login form at most once a
+ * minute.
+ *
+ * The state is small and persisted, so a suspended service worker picks up
+ * where it left off when an alarm or a message wakes it.
+ */
+import type { LinkEnd } from "./client";
+
+export const DELAYS = [1, 2, 5, 10, 30, 60, 120, 300].map((s) => s * 1000);
+export const OFFLINE_WAIT = 60_000;
+export const MISSING_WAIT = 300_000;
+
+export interface RetryState {
+  attempt: number;
+  /** Epoch ms. Before this, only a forced demand connects. */
+  retryAt: number;
+  /** A retry is scheduled for `retryAt`. */
+  auto: boolean;
+}
+
+export interface ReconnectOptions {
+  connect(): void;
+  connected(): boolean;
+  /** Arms a single wake-up, or clears it with null. */
+  schedule(at: number | null): void;
+  persist(s: RetryState): void;
+  now(): number;
+}
+
+export class Reconnect {
+  private s: RetryState = { attempt: 0, retryAt: 0, auto: false };
+
+  constructor(private readonly o: ReconnectOptions) {}
+
+  get state(): RetryState {
+    return { ...this.s };
+  }
+
+  /** After a worker restart. */
+  restore(s: RetryState): void {
+    this.s = { ...s };
+    if (!s.auto || this.o.connected()) return;
+    if (s.retryAt <= this.o.now()) this.fire();
+    else this.o.schedule(s.retryAt);
+  }
+
+  answered(): void {
+    if (this.s.attempt === 0 && !this.s.auto && this.s.retryAt === 0) return;
+    this.update({ attempt: 0, retryAt: 0, auto: false });
+    this.o.schedule(null);
+  }
+
+  linkEnded(end: LinkEnd): void {
+    const now = this.o.now();
+    if (end.missing) {
+      this.update({ attempt: 0, retryAt: now + MISSING_WAIT, auto: false });
+      this.o.schedule(null);
+      return;
+    }
+    if (end.offline) {
+      this.update({ attempt: 0, retryAt: now + OFFLINE_WAIT, auto: false });
+      this.o.schedule(null);
+      return;
+    }
+    const delay = DELAYS[Math.min(this.s.attempt, DELAYS.length - 1)]!;
+    this.update({ attempt: this.s.attempt + 1, retryAt: now + delay, auto: true });
+    this.o.schedule(now + delay);
+  }
+
+  /** Something wants the app. `force` for a click in the extension. */
+  demand(force: boolean): void {
+    if (this.o.connected()) return;
+    if (!force && this.o.now() < this.s.retryAt) return;
+    this.o.connect();
+  }
+
+  /** The timer or alarm went off. */
+  fire(): void {
+    if (!this.s.auto || this.o.connected()) return;
+    this.o.connect();
+  }
+
+  private update(next: RetryState) {
+    this.s = next;
+    this.o.persist({ ...next });
+  }
+}

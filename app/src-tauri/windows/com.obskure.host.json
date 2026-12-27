@@ -1,0 +1,7 @@
+{
+  "name": "com.obskure.host",
+  "description": "Obskure",
+  "path": "obskure-host.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://hjeamaeppfbienbpfalmjlajogcadadp/"]
+}

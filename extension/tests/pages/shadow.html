@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shadow sign in</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<login-card></login-card>
+<script>
+  // A web component with an open shadow root, defined after load so the fields arrive late.
+  setTimeout(() => {
+    customElements.define("login-card", class extends HTMLElement {
+      connectedCallback() {
+        const root = this.attachShadow({ mode: "open" });
+        root.innerHTML = `
+          <style>form{width:320px;padding:28px;border:1px solid #ddd;border-radius:12px;font:15px system-ui}
+          input{display:block;width:100%;box-sizing:border-box;height:40px;margin:6px 0 14px;padding:0 10px;border:1px solid #bbb;border-radius:8px;font:inherit}
+          button{width:100%;height:40px;border:0;border-radius:8px;background:#1f6feb;color:#fff}</style>
+          <form id="f"><h2>Sign in</h2>
+            <label for="u">Email</label><input id="u" type="email" autocomplete="username">
+            <label for="p">Password</label><input id="p" type="password" autocomplete="current-password">
+            <button>Sign in</button></form>`;
+        root.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
+      }
+    });
+  }, 400);
+</script>
+</body>
+</html>

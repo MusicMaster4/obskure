@@ -1,0 +1,27 @@
+.gen { max-width: 640px; }
+.gen-out { padding: 26px 24px 18px 26px; border-radius: var(--r-lg); background: var(--shelf); }
+.gen-value { display: block; min-height: 2.6em; font-size: 26px; line-height: 1.3; overflow-wrap: anywhere; user-select: text; }
+.gen-pw { animation: gen-in 260ms var(--ease); letter-spacing: 0.02em; }
+@keyframes gen-in { from { opacity: 0; filter: none; transform: translateY(3px); } }
+.gen-out-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.gen-buttons { display: flex; align-items: center; gap: 6px; }
+.gen-roll .ob-icon { transform: rotate(var(--spin, 0deg)); transition: transform var(--slow) var(--ease); }
+.gen-options { display: flex; flex-direction: column; gap: 22px; margin-top: 28px; }
+.gen-range { display: grid; grid-template-columns: 84px 1fr 40px; align-items: center; gap: 16px; }
+.gen-range label { font-size: var(--t-sm); color: var(--ash); }
+.gen-range-value { font: 400 var(--t-lg)/1 var(--mono); color: var(--bone); text-align: right; }
+.gen-range input[type="range"] { appearance: none; height: 20px; background: none; --fill: 50%; }
+.gen-range input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--light) var(--fill), var(--lift) var(--fill)); }
+.gen-range input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 4px; background: var(--light); border: 3px solid var(--chamber); box-sizing: content-box; transition: transform var(--fast) var(--ease); }
+.gen-range input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.1); }
+.gen-range input[type="range"] { border-radius: 6px; }
+.gen-range input[type="range"]:focus-visible { outline: 2px solid var(--light); outline-offset: 4px; }
+.gen-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; border-radius: var(--r-lg); overflow: hidden; }
+.gen-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px 0 16px; background: var(--shelf); font-size: var(--t-sm); }
+.gen-option-wide { grid-column: 1 / -1; }
+.gen-seps { align-self: center; background: var(--chamber); }
+.gen-seps > button { min-width: 36px; height: 28px; padding: 0 8px; font-size: var(--t-md); }
+.gen-sample { margin-left: 10px; font-size: var(--t-xs); color: var(--ash); }
+@media (max-width: 940px) {
+  .gen-toggles { grid-template-columns: 1fr; }
+}

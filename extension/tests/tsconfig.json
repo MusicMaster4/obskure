@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["bun", "chrome", "vite/client"], "resolveJsonModule": true },
+  "include": ["unit", "../src"]
+}

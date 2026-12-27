@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title><link rel="stylesheet" href="/style.css">
+<style>
+  .fl { position: relative; margin-top: 14px; }
+  .ph { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: #777; pointer-events: none; }
+  .fl input:not(:placeholder-shown) + .ph { display: none; }
+  .eye { position: absolute; right: 6px; top: 6px; width: 44px; height: 28px; margin: 0; padding: 0; font: 12px system-ui; background: #eee; color: #333; border-radius: 6px; }
+</style></head>
+<body>
+<form id="f">
+  <h1>Sign in</h1>
+  <!-- Placeholders drawn over the fields by the site, as many design systems do. -->
+  <div class="fl"><input id="user" name="login" autocomplete="username" placeholder=" "><div class="ph">Email or phone</div></div>
+  <div class="fl"><input id="pass" name="pw" type="password" autocomplete="current-password" placeholder=" "><div class="ph">Enter your password</div><button id="eye" type="button" class="eye">Show</button></div>
+  <button type="submit">Sign in</button>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());</script>
+</body>
+</html>

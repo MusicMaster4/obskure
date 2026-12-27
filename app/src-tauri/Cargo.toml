@@ -4,24 +4,74 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# The lib holds everything so integration tests can reach it. Its name differs
+# from the binary's so the two never write the same .pdb on Windows.
+[lib]
+name = "obskure_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "obskure"
+path = "src/main.rs"
+
+[[test]]
+name = "updater"
+harness = false
+
+[[test]]
+name = "pipe"
+required-features = ["test-support"]
+
+[features]
+# Tiny Argon2 parameters and an in-memory device for tests. Debug builds only.
+test-support = ["obskure-core/test-support"]
+
 [build-dependencies]
-tauri-build = "2.8.1"
+tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 dirs = "7.0.0"
 getrandom = "0.4.4"
 obskure-bridge = { version = "0.1.0", path = "../../crates/bridge" }
 obskure-core = { version = "0.1.0", path = "../../crates/core" }
-qrcode = "0.15.0"
+qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tauri = { version = "2.13.1", features = ["tray-icon"] }
+sha2 = "0.11.3"
+tauri = { version = "2.13.1", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-single-instance = "2.5.5"
-tauri-plugin-window-state = "2.5.1"
 thiserror = "2.0.24"
 zeroize = "1.9.2"
 
 [target."cfg(windows)".dependencies]
-windows = "0.101.0"
+webview2-com = "0.39.1"
+windows-core-wv = { package = "windows-core", version = "0.62" }
 winreg = "0.56.0"
+
+[target."cfg(windows)".dependencies.windows]
+version = "0.101.0"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Xps",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_SystemInformation",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_UI_Controls_Dialogs",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]

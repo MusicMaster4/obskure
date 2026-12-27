@@ -157,15 +157,33 @@ pub(crate) struct VaultBytes {
     pub ciphertext: Vec<u8>,
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<VaultBytes> {
-    if bytes.len() < PREFIX || bytes.len() > MAX_FILE || &bytes[..MAGIC.len()] != MAGIC {
+/// The header length announced by the first `PREFIX` bytes of a file.
+pub(crate) fn header_len(prefix: &[u8]) -> Result<usize> {
+    if prefix.len() < PREFIX || &prefix[..MAGIC.len()] != MAGIC {
         return Err(Error::Corrupt);
     }
-    let len_bytes: [u8; 4] = bytes[MAGIC.len()..PREFIX]
+    let len_bytes: [u8; 4] = prefix[MAGIC.len()..PREFIX]
         .try_into()
         .map_err(|_| Error::Corrupt)?;
-    let header_len = usize::try_from(u32::from_le_bytes(len_bytes)).map_err(|_| Error::Corrupt)?;
-    if header_len == 0 || header_len > MAX_HEADER || bytes.len() < PREFIX + header_len {
+    let len = usize::try_from(u32::from_le_bytes(len_bytes)).map_err(|_| Error::Corrupt)?;
+    if len == 0 || len > MAX_HEADER {
+        return Err(Error::Corrupt);
+    }
+    Ok(len)
+}
+
+pub(crate) fn parse_header(header_bytes: &[u8]) -> Result<Header> {
+    let header: Header = serde_json::from_slice(header_bytes).map_err(|_| Error::Corrupt)?;
+    header.validate()?;
+    Ok(header)
+}
+
+pub(crate) fn parse(bytes: &[u8]) -> Result<VaultBytes> {
+    if bytes.len() > MAX_FILE {
+        return Err(Error::Corrupt);
+    }
+    let header_len = header_len(bytes)?;
+    if bytes.len() < PREFIX + header_len {
         return Err(Error::Corrupt);
     }
     let header_bytes = &bytes[PREFIX..PREFIX + header_len];
@@ -177,8 +195,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<VaultBytes> {
     if padded == 0 || padded % BLOCK != 0 || ciphertext.len() > MAX_PAYLOAD {
         return Err(Error::Corrupt);
     }
-    let header: Header = serde_json::from_slice(header_bytes).map_err(|_| Error::Corrupt)?;
-    header.validate()?;
+    let header = parse_header(header_bytes)?;
     Ok(VaultBytes {
         header,
         header_bytes: header_bytes.to_vec(),

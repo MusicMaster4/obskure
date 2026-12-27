@@ -9,14 +9,21 @@ use crate::urlmatch::Address;
 use serde::Serialize;
 use std::collections::HashSet;
 
+/// Names listed in `ImportPreview.skipped`; `total` still counts every row.
+const SKIPPED_NAMES: usize = 100;
+const SKIPPED_NAME_CHARS: usize = 60;
+
 /// The `ImportPreview` of `app/src/lib/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportPreview {
     pub file: String,
     pub source: String,
+    /// Every row with something in it: fresh, duplicates and skipped.
     pub total: usize,
     pub fresh: usize,
     pub duplicates: usize,
+    /// Rows that cannot be stored, as their title or "Row 12". At most 100 names.
+    pub skipped: Vec<String>,
 }
 
 /// Parsed rows waiting for `import_commit`, their secrets already sealed
@@ -25,6 +32,8 @@ pub struct ImportPlan {
     session: u64,
     source: Source,
     rows: Vec<PlannedRow>,
+    skipped: Vec<String>,
+    skipped_count: usize,
 }
 
 struct PlannedRow {
@@ -72,10 +81,21 @@ impl ImportPlan {
         ImportPreview {
             file: file.to_owned(),
             source: self.source.name().to_owned(),
-            total: self.rows.len(),
+            total: self.rows.len() + self.skipped_count,
             fresh: self.rows.len() - duplicates,
             duplicates,
+            skipped: self.skipped.clone(),
         }
+    }
+}
+
+/// How a row that cannot be stored is named to the user.
+fn skipped_name(title: &str, number: usize) -> String {
+    let title = title.trim();
+    if title.is_empty() {
+        format!("Row {number}")
+    } else {
+        title.chars().take(SKIPPED_NAME_CHARS).collect()
     }
 }
 
@@ -83,7 +103,7 @@ impl Vault {
     /// Reads a CSV export. A row is a duplicate when an item, or an earlier
     /// row, has the same site, username and password (or notes, for notes).
     /// A row no item can hold (nothing to name it by, a password or notes
-    /// over the limits) refuses the whole file with `Invalid("csv row")`.
+    /// over the limits) is listed in `skipped`, so it is never lost silently.
     pub fn import_prepare(&self, csv: &[u8]) -> Result<ImportPlan> {
         self.usable()?;
         let session = &self.core.session;
@@ -100,9 +120,17 @@ impl Vault {
             seen.insert(key(e.kind, &e.urls, &e.title, &e.username, print));
         }
         let mut planned = Vec::with_capacity(rows.len());
+        let mut skipped = Vec::new();
+        let mut skipped_count = 0;
         for (n, row) in rows.into_iter().enumerate() {
-            // Skipping a row would lose it silently once the user deletes the file.
-            let mut input = items::clean(row.input).map_err(|_| Error::Invalid("csv row"))?;
+            let name = skipped_name(&row.input.title, row.number);
+            let Ok(mut input) = items::clean(row.input) else {
+                skipped_count += 1;
+                if skipped.len() < SKIPPED_NAMES {
+                    skipped.push(name);
+                }
+                continue;
+            };
             let print = match (&input.password, &input.notes) {
                 (Patch::Set(p), _) => Some(session.fingerprint(p.as_bytes())),
                 (_, Patch::Set(notes)) => Some(session.fingerprint(notes.as_bytes())),
@@ -131,6 +159,8 @@ impl Vault {
             session: session.id(),
             source,
             rows: planned,
+            skipped,
+            skipped_count,
         })
     }
 

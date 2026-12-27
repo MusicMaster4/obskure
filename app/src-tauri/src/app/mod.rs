@@ -1,7 +1,9 @@
 //! The desktop app: hardening, one instance, the Tauri app and its window.
 
 mod commands;
+mod environment;
 mod glue;
+pub mod recycle;
 mod setup;
 mod state;
 pub mod tray;
@@ -10,12 +12,16 @@ pub mod window;
 use crate::harden::{self, Refusal};
 use crate::instance::{self, Claim, Wish};
 use crate::paths::{Overrides, Paths};
+use recycle::Recycler;
 use state::App;
 use std::sync::{Arc, OnceLock};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 
 /// Started at login or by the host: no window until asked.
 pub const BACKGROUND: &str = "--background";
+/// Debug builds under test (`OBSKURE_TEST_DIR`) have no tray: a later launch with this
+/// argument quits the running copy as the tray's Quit would.
+const QUIT: &str = "--quit";
 
 pub fn run() {
     let release = !cfg!(debug_assertions);
@@ -27,21 +33,29 @@ pub fn run() {
         return message("Obskure cannot find its data folder.");
     };
     let background = std::env::args().any(|a| a == BACKGROUND);
+    let under_test = !release && overrides.test_dir.is_some();
     let handle: Arc<OnceLock<AppHandle>> = Arc::default();
-    let wish = if background {
+    let wish = if under_test && std::env::args().any(|a| a == QUIT) {
+        Wish::Quit
+    } else if background {
         Wish::Background
     } else {
         Wish::Show
     };
     let on_wish = {
         let handle = handle.clone();
-        move |wish| {
-            if let (Wish::Show, Some(app)) = (wish, handle.get()) {
-                window::show(app);
+        move |wish| match (wish, handle.get()) {
+            (Wish::Show, Some(app)) => window::show(app),
+            (Wish::Quit, Some(app)) if under_test => {
+                let main = app.clone();
+                let _ = app.run_on_main_thread(move || quit(&main, Farewell::ForGood));
             }
+            _ => {}
         }
     };
     let instance = match instance::claim(&paths.instance, wish, on_wish) {
+        // Nothing to quit.
+        Ok(Claim::First(_)) if wish == Wish::Quit => return,
         Ok(Claim::First(instance)) => instance,
         Ok(Claim::Running) => return,
         Err(_) => return message("Obskure could not start."),
@@ -67,6 +81,10 @@ pub fn run() {
             commands::items::otp,
             commands::items::copy,
             commands::items::copy_text,
+            commands::generated::list_generated,
+            commands::generated::reveal_generated,
+            commands::generated::copy_generated,
+            commands::generated::clear_generated,
             commands::items::save_item,
             commands::items::delete_item,
             commands::items::restore_item,
@@ -119,20 +137,55 @@ pub fn run() {
     };
     app.run(move |app, event| {
         if let RunEvent::Exit = event {
-            if let Some(state) = app.try_state::<Arc<App>>() {
-                state.shut_down();
-            }
+            end(app, Farewell::Exit);
         }
     });
     drop(instance);
 }
 
-/// Locks, cleans up and ends the process.
-pub fn quit(app: &AppHandle) {
-    if let Some(state) = app.try_state::<Arc<App>>() {
+/// How the app ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Farewell {
+    /// The owner quit: the extension is told to leave the app alone.
+    ForGood,
+    /// An update restarts the app: the extension should come back to it.
+    Restart,
+    /// Ending for another reason, quietly.
+    Exit,
+}
+
+impl Farewell {
+    /// Only the owner quitting sends the extension away; after an update it reconnects.
+    pub fn tells_extension(self) -> bool {
+        self == Farewell::ForGood
+    }
+}
+
+/// Locks, ends the WebView, cleans up and ends the process.
+pub fn quit(app: &AppHandle, farewell: Farewell) {
+    end(app, farewell);
+    app.exit(0);
+}
+
+/// The vault first, then the window, then the extension. Safe to run twice.
+fn end(app: &AppHandle, farewell: Farewell) {
+    let recycler = app.try_state::<Arc<Recycler>>();
+    if let Some(recycler) = &recycler {
+        recycler.stop_renewing();
+    }
+    let state = app.try_state::<Arc<App>>();
+    if let Some(state) = &state {
+        state.session.lock();
+    }
+    if let Some(recycler) = &recycler {
+        recycler.end_now();
+    }
+    if let Some(state) = &state {
+        if farewell.tells_extension() {
+            state.bridge.quit();
+        }
         state.shut_down();
     }
-    app.exit(0);
 }
 
 fn refuse(refusal: Refusal) {
@@ -155,4 +208,19 @@ fn message(text: &str) {
             MB_OK | MB_ICONERROR,
         )
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Farewell;
+
+    #[test]
+    fn only_quitting_for_good_sends_the_extension_away() {
+        assert!(Farewell::ForGood.tells_extension());
+        assert!(
+            !Farewell::Restart.tells_extension(),
+            "an update restarts: it comes back"
+        );
+        assert!(!Farewell::Exit.tells_extension());
+    }
 }

@@ -62,9 +62,13 @@ export async function createVault(page, password) {
   return { password, secret, groups };
 }
 
-export async function lock(page) {
-  await page.getByRole("button", { name: /^Lock\./ }).click();
+/// Locks from the rail. The app then replaces its WebView: returns the new page.
+export async function lock(app) {
+  // The page may go away before the click returns.
+  await app.page.getByRole("button", { name: /^Lock\./ }).click().catch(() => {});
+  const page = await app.relink();
   await seen(page.getByLabel("Master password"), "the lock screen");
+  return page;
 }
 
 /// Password, then a fresh authenticator code, then the vault list.

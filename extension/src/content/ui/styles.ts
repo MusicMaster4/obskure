@@ -55,6 +55,9 @@ canvas { display: block; image-rendering: pixelated; flex: none; }
 
 .menu { width: 296px; height: 218px; display: flex; flex-direction: column; }
 .menu.short { height: 134px; }
+.menu.offer { height: 58px; }
+.menu.offer .body { padding: 5px; overflow: hidden; }
+.body.addresses .row { height: 42px; }
 
 .head {
   display: flex;
@@ -142,6 +145,9 @@ canvas { display: block; image-rendering: pixelated; flex: none; }
 .btn.primary:active { background: var(--light-press); }
 .btn.quiet { color: var(--ash); }
 .btn.quiet:hover { color: var(--bone); background: var(--shelf); }
+.btn.icon { width: 30px; padding: 0; color: var(--ash); }
+.btn.icon:hover { color: var(--bone); background: var(--shelf); }
+.btn.icon svg { width: 16px; height: 16px; }
 
 .skeleton { height: 46px; margin: 0; padding: 0 8px; display: flex; align-items: center; gap: 10px; }
 .skeleton i { display: block; height: 8px; border-radius: 4px; background: var(--shelf); }
@@ -152,6 +158,8 @@ canvas { display: block; image-rendering: pixelated; flex: none; }
 .bar .title { font-weight: 600; }
 .bar .actions { display: flex; gap: 4px; flex: none; }
 .bar .error { color: var(--bad); }
+.keys { display: flex; gap: 3px; margin-top: 4px; }
+kbd { font: 400 10.5px/1 var(--mono); min-width: 18px; padding: 3px 5px; border-radius: 4px; background: var(--shelf); color: var(--ash); text-align: center; }
 
 @media (prefers-reduced-motion: no-preference) {
   .row, .btn { transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }

@@ -29,8 +29,12 @@ impl PendingVault {
         self.started_at + WINDOW
     }
 
-    /// Step 2 of opening. Each code works once; its step is saved before the
-    /// vault opens. Five wrong codes, or two minutes, and it is back to the password.
+    /// Step 2 of opening. Each code works once. Wrong codes count towards the same
+    /// throttle as wrong passwords, and only a code that opens the vault clears it. Five
+    /// wrong codes, or two minutes, and it is back to the password.
+    ///
+    /// The step is saved before the vault opens. A disk that refuses it does not keep
+    /// anyone out: the step stays in memory and `Vault::save_failed` says so.
     pub fn verify_code(mut self, code: &str) -> Result<Vault, Rejected<PendingVault>> {
         let now = self.core.env.now();
         if now > self.expires_at() {
@@ -40,15 +44,27 @@ impl PendingVault {
             Ok(a) => a,
             Err(e) => return Err(Rejected::closed(e)),
         };
-        match authenticator.verify(code, self.core.contents.last_step, now) {
-            Some(step) => match self.core.commit(|c, _, _| {
-                c.last_step = step;
-                Ok(())
-            }) {
-                Ok(()) => Ok(Vault::new(self.core, now)),
-                Err(e) => Err(Rejected::retry(e, self)),
-            },
-            None => {
+        let env = self.core.env.clone();
+        let after = self.core.contents.last_step.max(env.spent_step());
+        let checked = env.attempt_code(|| {
+            authenticator
+                .verify(code, after, now)
+                .ok_or(Error::WrongCode { left: None })
+        });
+        match checked {
+            Ok(step) => {
+                env.spend_step(step);
+                let kept = self.core.commit_or_keep(|c, _, _| {
+                    c.last_step = step;
+                    Ok(())
+                });
+                if let Err(e) = kept {
+                    return Err(Rejected::retry(e, self));
+                }
+                env.unlocked();
+                Ok(Vault::new(self.core, now))
+            }
+            Err(Error::WrongCode { .. }) => {
                 self.wrong += 1;
                 let left = TRIES - self.wrong;
                 let error = Error::WrongCode { left: Some(left) };
@@ -58,6 +74,7 @@ impl PendingVault {
                     Err(Rejected::retry(error, self))
                 }
             }
+            Err(e) => Err(Rejected::retry(e, self)),
         }
     }
 

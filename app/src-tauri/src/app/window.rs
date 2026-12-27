@@ -1,10 +1,20 @@
-//! The one window: frameless, hidden until its page has loaded, and a WebView that
-//! can reach nothing but the app.
+//! The one window: frameless, and a WebView inside it that can reach nothing but the app.
+//! The native window lives as long as the app. The WebView is replaced at every lock
+//! (see `recycle`), so the place, the size, the taskbar button and the focus stay put.
 
+use super::environment;
+use super::recycle::Recycler;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, LogicalPosition, Manager, Url, Webview, WebviewBuilder, WebviewUrl, Window,
+    WindowBuilder,
+};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
 
 pub const LABEL: &str = "main";
 const BACKGROUND: Color = Color(0x12, 0x10, 0x16, 0xff);
@@ -17,9 +27,10 @@ const WRY_DEFAULTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 /// exception. The app origin and IPC are answered inside WebView2 and never reach it.
 pub const DEAD_PROXY: &str = "--proxy-server=http://0.0.0.0:1 --proxy-bypass-list=<-loopback>";
 
-pub struct Options {
+/// How every WebView of this run is built.
+#[derive(Debug, Clone)]
+pub struct Spec {
     pub data_dir: PathBuf,
-    pub background: bool,
     pub capture_protected: bool,
     pub cdp_port: Option<u16>,
     pub offscreen: bool,
@@ -55,43 +66,69 @@ pub fn allowed(origin: &Url, url: &Url) -> bool {
         && url.port_or_known_default() == origin.port_or_known_default()
 }
 
-pub fn create(app: &AppHandle, options: Options) -> tauri::Result<WebviewWindow> {
-    let origin = app_origin(app);
-    let background = options.background;
-    let offscreen = options.offscreen;
-    let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+/// The native window, hidden and empty.
+pub fn create_window(app: &AppHandle, spec: &Spec) -> tauri::Result<Window> {
+    let builder = WindowBuilder::new(app, LABEL)
         .title("Obskure")
         .inner_size(1080.0, 720.0)
         .min_inner_size(820.0, 560.0)
         .decorations(false)
         .background_color(BACKGROUND)
         .visible(false)
+        .focused(false)
+        .content_protected(spec.capture_protected);
+    let builder = if spec.offscreen {
+        builder.position(-20_000.0, -20_000.0).skip_taskbar(true)
+    } else {
+        builder.center()
+    };
+    builder.build()
+}
+
+/// Puts a WebView on `env` in `window`. `loaded` runs on the window's thread each time
+/// its page has loaded, `failed` when its browser or renderer process fails.
+pub fn add_webview(
+    window: &Window,
+    spec: &Spec,
+    env: ICoreWebView2Environment,
+    focused: bool,
+    loaded: impl Fn(Webview) + Send + Sync + 'static,
+    failed: impl Fn() + Send + 'static,
+) -> tauri::Result<Webview> {
+    let origin = app_origin(window.app_handle());
+    let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("index.html".into()))
+        .with_environment(env)
+        .data_directory(spec.data_dir.clone())
+        .additional_browser_args(&browser_args(spec.cdp_port))
+        .background_color(BACKGROUND)
         .incognito(true)
         .devtools(false)
         .browser_accelerator_keys(false)
         .general_autofill_enabled(false)
-        .content_protected(options.capture_protected)
-        .data_directory(options.data_dir)
-        .additional_browser_args(&browser_args(options.cdp_port))
+        .focused(focused)
+        .auto_resize()
         .on_navigation(move |url| origin.as_ref().is_some_and(|o| allowed(o, url)))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(|_, _| false)
-        .on_page_load(move |window, payload| {
-            if payload.event() == PageLoadEvent::Finished && !background {
-                show(window.app_handle());
+        .on_page_load(move |webview, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                loaded(webview);
             }
         });
-    builder = if offscreen {
-        builder
-            .position(-20_000.0, -20_000.0)
-            .focused(false)
-            .skip_taskbar(true)
-    } else {
-        builder.center()
-    };
-    let window = builder.build()?;
-    let _ = window.with_webview(|webview| lock_down(&webview.controller()));
-    Ok(window)
+    let size = window.inner_size()?;
+    let webview = window.add_child(builder, LogicalPosition::new(0.0, 0.0), size)?;
+    let failed = std::sync::Mutex::new(Some(failed));
+    let _ = webview.with_webview(move |platform| {
+        let controller = platform.controller();
+        lock_down(&controller);
+        // SAFETY: the live controller, on the thread that owns it.
+        if let Ok(core) = unsafe { controller.CoreWebView2() } {
+            if let Some(failed) = failed.lock().ok().and_then(|mut f| f.take()) {
+                environment::watch_failures(&core, failed);
+            }
+        }
+    });
+    Ok(webview)
 }
 
 /// Settings Tauri does not expose.
@@ -111,10 +148,18 @@ fn lock_down(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
     }
 }
 
-/// Brings the window forward. Out of sight in off-screen test runs, and never focused
-/// there, so a test never takes the keyboard from the person at the computer.
+/// Brings the window forward, building its WebView first if it has none.
 pub fn show(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(LABEL) else {
+    match app.try_state::<Arc<Recycler>>() {
+        Some(recycler) => recycler.show(),
+        None => show_now(app),
+    }
+}
+
+/// Brings the window forward as it is. Out of sight in off-screen test runs, and never
+/// focused there, so a test never takes the keyboard from the person at the computer.
+pub fn show_now(app: &AppHandle) {
+    let Some(window) = app.get_window(LABEL) else {
         return;
     };
     let offscreen = window.outer_position().is_ok_and(|p| p.x <= -10_000);
@@ -122,8 +167,7 @@ pub fn show(app: &AppHandle) {
         if let Ok(hwnd) = window.hwnd() {
             use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
             // SAFETY: our own top-level window.
-            let _ =
-                unsafe { ShowWindow(windows::Win32::Foundation::HWND(hwnd.0), SW_SHOWNOACTIVATE) };
+            let _ = unsafe { ShowWindow(HWND(hwnd.0), SW_SHOWNOACTIVATE) };
         }
         return;
     }
@@ -133,16 +177,30 @@ pub fn show(app: &AppHandle) {
 }
 
 pub fn hide(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
+    if let Some(window) = app.get_window(LABEL) {
         let _ = window.hide();
     }
 }
 
-/// The raw window handle, to own dialogs.
+/// The raw window handle, to own dialogs. 0 before the window exists.
 pub fn hwnd(app: &AppHandle) -> isize {
-    app.get_webview_window(LABEL)
+    app.get_window(LABEL)
         .and_then(|w| w.hwnd().ok())
         .map_or(0, |h| h.0 as isize)
+}
+
+/// Shown on screen, minimized included. Safe from any thread.
+pub fn is_visible(app: &AppHandle) -> bool {
+    let hwnd = hwnd(app);
+    // SAFETY: a plain query; a stale handle answers false.
+    hwnd != 0 && unsafe { IsWindowVisible(HWND(hwnd as _)) }.as_bool()
+}
+
+/// The person is working in this window right now. Safe from any thread.
+pub fn is_foreground(app: &AppHandle) -> bool {
+    let hwnd = hwnd(app);
+    // SAFETY: no arguments.
+    hwnd != 0 && unsafe { GetForegroundWindow() }.0 as isize == hwnd
 }
 
 #[cfg(test)]

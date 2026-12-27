@@ -10,7 +10,7 @@ import { connectBridge } from "./lib/bridge.mjs";
 import { makeProfile, startApp } from "./lib/app.mjs";
 import { buildApp, buildUi } from "./lib/build.mjs";
 import { nextCode, wrongCode } from "./lib/totp.mjs";
-import { expect, readSecret, seen } from "./lib/vault.mjs";
+import { expect, lock, readSecret, seen } from "./lib/vault.mjs";
 
 const out = process.argv[2] ?? join(tmpdir(), "obskure-tour");
 const SIZES = [
@@ -44,11 +44,16 @@ async function main() {
   const notes = [];
   try {
     app = await startApp(profile);
-    const page = app.page;
-    const cdp = await page.context().newCDPSession(page);
+    let page = app.page;
+    let cdp;
     const errors = [];
-    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-    page.on("pageerror", (e) => errors.push(String(e)));
+    // Locking replaces the WebView: each new page gets the same watch.
+    const watch = async () => {
+      cdp = await page.context().newCDPSession(page);
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      page.on("pageerror", (e) => errors.push(String(e)));
+    };
+    await watch();
 
     /// Both sizes of what is on screen now. `settle` waits for motion to finish first.
     const shot = async (name, settle = 700) => {
@@ -164,11 +169,11 @@ async function main() {
     await page.getByRole("option", { name: /Old forum/ }).click();
     await page.getByRole("button", { name: "Delete" }).click();
     await shot("31-after-delete");
-    const deleted = page.getByRole("button", { name: /\d+ deleted/ });
+    const deleted = page.getByRole("button", { name: /^Deleted/ });
     if (await deleted.count()) {
       await deleted.first().click();
       await shot("32-deleted");
-      await page.getByRole("button", { name: "Vault" }).click();
+      await page.getByRole("button", { name: "Back to vault" }).click();
     } else notes.push("no way to the deleted items from the vault");
 
     const second = connectBridge(profile.pipe);
@@ -179,8 +184,8 @@ async function main() {
     await page.getByRole("button", { name: "Deny" }).click();
     await second.close();
 
-    await page.getByRole("button", { name: /^Lock\./ }).click();
-    await seen(page.getByLabel("Master password"), "lock screen");
+    page = await lock(app);
+    await watch();
     await shot("34-locked", 1200);
     const pw = page.getByLabel("Master password");
     await pw.fill("not the password at all");
@@ -220,8 +225,8 @@ async function main() {
     await page.getByLabel("Authenticator code").fill(await nextCode(secret));
     await seen(page.getByRole("listbox"), "vault after the code");
     notes.push(`code to vault list: ${Date.now() - t} ms (includes the opening motion)`);
-    await page.getByRole("button", { name: /^Lock\./ }).click();
-    await seen(page.getByLabel("Master password"), "lock screen");
+    page = await lock(app);
+    await watch();
     await page.getByRole("button", { name: "Use recovery key" }).click();
     await shot("38-recovery");
     await page.getByRole("button", { name: /Back/ }).first().click().catch(() => notes.push("no Back on the recovery screen"));

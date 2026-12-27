@@ -1,18 +1,28 @@
 //! Process hardening from `docs/ARCHITECTURE.md`, applied first thing in `main`.
 //!
 //! Debug builds skip the environment cleanup (so the WebView can be driven over CDP in
-//! tests) and the HKCU host cleanup (developers register a debug host there). Capture
-//! exclusion lives with the window.
+//! tests), the HKCU host cleanup (developers register a debug host there) and the error
+//! reporting exclusion (a value under HKCU). Capture exclusion and the WebView2 processes
+//! live with the window.
 
+mod crash;
 mod dacl;
 mod env;
 mod hosts;
 mod mitigate;
+mod webview;
+mod wipe;
 
-pub use dacl::{protect_process, protect_threads, PROCESS_DENIED, THREAD_DENIED};
+pub use crash::{exclude_from_reports, CRASHED};
+pub use dacl::{
+    protect_process, protect_process_handle, protect_threads, protect_threads_of, PROCESS_DENIED,
+    THREAD_DENIED,
+};
 pub use env::{clear_webview_env, policy_adds_args, POLICY_KEY};
 pub use hosts::{remove_user_hosts, BROWSER_KEYS};
 pub use mitigate::{limit_dll_search, set_mitigations};
+pub use webview::{Ended, Processes};
+pub use wipe::Wiping;
 
 /// Why the app refuses to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +33,7 @@ pub enum Refusal {
 
 /// Everything that must happen before any secret exists or any thread starts.
 pub fn early(release: bool) -> Result<(), Refusal> {
+    crash::guard();
     if release {
         clear_webview_env();
     }
@@ -42,6 +53,7 @@ pub fn early(release: bool) -> Result<(), Refusal> {
     }
     if release {
         remove_user_hosts(r"Software");
+        let _ = exclude_from_reports(&name);
     }
     Ok(())
 }

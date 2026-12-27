@@ -23,7 +23,7 @@ describe("screenshots", () => {
 
   test("every shot has a unique name and a known server", () => {
     expect(new Set(SHOTS.map((s) => s.name)).size).toBe(SHOTS.length);
-    for (const s of SHOTS) expect(["app", "popup"]).toContain(s.server);
+    for (const s of SHOTS) expect(["app", "popup", "page"]).toContain(s.server);
   });
 
   test("a subset can be picked by name, unknown names are refused", () => {

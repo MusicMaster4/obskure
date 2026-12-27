@@ -9,7 +9,9 @@
 //! Effects for the UI and the extension are sent after the lock is released, so a
 //! listener may call back in without deadlocking.
 
+mod bridge;
 mod flows;
+mod guard;
 mod ops;
 mod state;
 
@@ -18,6 +20,7 @@ pub use state::{AppState, Phase};
 
 use crate::clipboard::Clipboard;
 use crate::error::{ApiError, ApiResult};
+use guard::Guard;
 use obskure_core::{
     Env, Error as CoreError, ImportPlan, LockedVault, PendingVault, Provider, Restore, Setup,
     SetupConfirmed, Vault,
@@ -73,6 +76,8 @@ pub struct Session {
     /// When `confirm_code` last succeeded. Loosening `codeForSecrets` spends it, so
     /// switching the gate off takes a code like the secrets it guards.
     code_grant: Mutex<Option<u64>>,
+    /// Logins handed to browsers lately. Taken after `inner`, never before.
+    guard: Mutex<Guard>,
 }
 
 pub(crate) enum Stage {
@@ -119,6 +124,10 @@ pub(crate) struct Inner {
     lock_requested: bool,
     /// The vault's autoLockMinutes, remembered while it is closed.
     lock_minutes: u32,
+    /// The last save did not reach the disk. Kept while locked: what it reports is still true.
+    save_failed: bool,
+    /// Locked by the guard, until the next unlock.
+    locked_by_guard: bool,
 }
 
 /// What to tell listeners once the lock is released.
@@ -217,10 +226,13 @@ impl Session {
                 import: None,
                 lock_requested: false,
                 lock_minutes: DEFAULT_LOCK_MINUTES,
+                save_failed: false,
+                locked_by_guard: false,
             }),
             returned: Condvar::new(),
             published: Mutex::new(None),
             code_grant: Mutex::new(None),
+            guard: Mutex::new(Guard::default()),
         };
         let mut g = session.inner();
         session.set_stage(&mut g, stage);
@@ -257,6 +269,8 @@ impl Session {
             },
             Stage::Unlocked(v) => {
                 g.lock_minutes = v.settings().auto_lock_minutes;
+                g.save_failed = v.save_failed();
+                g.locked_by_guard = false;
                 Info {
                     sealed_by: v.sealed_by(),
                     needs_recovery: false,
@@ -335,6 +349,7 @@ impl Session {
         g.restore = None;
         g.import = None;
         *self.code_grant.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.guard().clear();
         let was = g.stage.phase();
         let fx = if let Stage::Busy(phase) = g.stage {
             // The vault closes when the work returns it. Report it locked already.
@@ -356,6 +371,16 @@ impl Session {
         self.emit(fx);
     }
 
+    /// Locks because a browser asked for too many logins, and says so in the state.
+    pub(crate) fn lock_by_guard(&self) {
+        self.inner().locked_by_guard = true;
+        self.lock();
+    }
+
+    fn guard(&self) -> MutexGuard<'_, Guard> {
+        self.guard.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// True while the vault is open (or opening work is returning it open).
     pub fn is_unlocked(&self) -> bool {
         self.inner().stage.phase() == Phase::Unlocked
@@ -369,17 +394,22 @@ impl Session {
     ) -> ApiResult<T> {
         let mut g = self.ready();
         let inner = &mut *g;
+        let was_failing = inner.save_failed;
         let result = match &mut inner.stage {
             Stage::Unlocked(v) => {
                 let result = work(v, &mut inner.import);
                 inner.lock_minutes = v.settings().auto_lock_minutes;
+                inner.save_failed = v.save_failed();
                 result
             }
             _ => Err(ApiError::LOCKED),
         };
+        let disk_news = inner.save_failed != was_failing;
         drop(g);
         if result.as_ref().is_err_and(ApiError::spends_vault) {
             self.lock();
+        } else if disk_news {
+            self.emit(Effects::STATE);
         }
         result
     }
@@ -437,5 +467,7 @@ impl Session {
     }
 }
 
+#[cfg(all(test, feature = "test-support"))]
+mod bridge_tests;
 #[cfg(all(test, feature = "test-support"))]
 mod tests;

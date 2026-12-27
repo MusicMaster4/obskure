@@ -46,13 +46,15 @@ impl Restore {
         };
         let source = std::mem::replace(&mut self.core.path, dest.into());
         let enrollment = &self.enrollment;
-        let result = self
-            .core
-            .rotate(&self.fresh, &self.key, false, |c, session| {
-                c.set_authenticator(session, enrollment, step)
-            });
+        let result = self.core.rotate(&self.fresh, &self.key, |c, session| {
+            c.set_authenticator(session, enrollment, step)
+        });
         match result {
-            Ok(()) => Ok(Vault::new(self.core, now)),
+            Ok(()) => {
+                self.core.env.new_authenticator(step);
+                self.core.env.unlocked();
+                Ok(Vault::new(self.core, now))
+            }
             Err(e) => {
                 self.core.path = source;
                 Err(Rejected::retry(e, self))

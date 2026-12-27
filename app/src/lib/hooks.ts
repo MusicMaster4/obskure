@@ -20,15 +20,16 @@ export function useEvent<K extends keyof Events>(event: K, handler: (payload: Ev
   }, [event]);
 }
 
-export function useAppState(): AppState | null {
-  const [state, setState] = useState<AppState | null>(null);
+/** `initial` was read before the first render. It is read again once events are heard, in case one was missed. */
+export function useAppState(initial: AppState | null = null): AppState | null {
+  const [state, setState] = useState<AppState | null>(initial);
   useEvent("state", setState);
   useEffect(() => {
     api.getState().then(
-      (s) => setState((prev) => prev ?? s),
+      (s) => setState((prev) => (prev === initial ? s : prev)),
       () => {},
     );
-  }, []);
+  }, [initial]);
   return state;
 }
 

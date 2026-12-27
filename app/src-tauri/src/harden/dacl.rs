@@ -15,16 +15,13 @@ use windows::Win32::Security::{
     InitializeAcl, TokenUser, WinCreatorOwnerRightsSid, WinLocalSystemSid, ACL, ACL_REVISION,
     DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSID, TOKEN_QUERY, TOKEN_USER,
 };
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
-};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, OpenProcessToken, OpenThread,
+    GetCurrentProcess, GetCurrentThread, GetThreadId, OpenProcessToken, OpenThread,
     PROCESS_ALL_ACCESS, PROCESS_CREATE_THREAD, PROCESS_DUP_HANDLE, PROCESS_VM_OPERATION,
     PROCESS_VM_READ, PROCESS_VM_WRITE, THREAD_ACCESS_RIGHTS, THREAD_ALL_ACCESS,
-    THREAD_DIRECT_IMPERSONATION, THREAD_GET_CONTEXT, THREAD_IMPERSONATE, THREAD_SET_CONTEXT,
-    THREAD_SET_INFORMATION, THREAD_SET_LIMITED_INFORMATION, THREAD_SET_THREAD_TOKEN,
-    THREAD_SUSPEND_RESUME,
+    THREAD_DIRECT_IMPERSONATION, THREAD_GET_CONTEXT, THREAD_IMPERSONATE,
+    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_CONTEXT, THREAD_SET_INFORMATION,
+    THREAD_SET_LIMITED_INFORMATION, THREAD_SET_THREAD_TOKEN, THREAD_SUSPEND_RESUME,
 };
 
 const READ_CONTROL: u32 = 0x0002_0000;
@@ -139,37 +136,101 @@ fn user_sid() -> io::Result<Vec<u32>> {
     Ok(buf[start / 4..].to_vec())
 }
 
+static PROCESS_DACL: OnceLock<Dacl> = OnceLock::new();
+
+/// Built before any thread can need it: the callback below runs under the loader lock,
+/// where allocating or loading a library is unwise.
+static THREAD_DACL: OnceLock<Dacl> = OnceLock::new();
+
+fn built(cell: &'static OnceLock<Dacl>, denied: u32, all: u32) -> io::Result<&'static Dacl> {
+    if let Some(dacl) = cell.get() {
+        return Ok(dacl);
+    }
+    let dacl = Dacl::new(denied, all)?;
+    Ok(cell.get_or_init(|| dacl))
+}
+
 /// Sets the process DACL. Handles this process holds to itself keep full access.
 pub fn protect_process() -> io::Result<()> {
     // SAFETY: the pseudo handle always has full access to this process.
-    Dacl::new(PROCESS_DENIED, PROCESS_ALL_ACCESS.0)?.apply(unsafe { GetCurrentProcess() })
+    protect_process_handle(unsafe { GetCurrentProcess() })
 }
 
-/// Built once, before any thread can need it: the callback below runs under the loader
-/// lock, where allocating or loading a library is unwise.
-static THREAD_DACL: OnceLock<Dacl> = OnceLock::new();
+/// Gives the process behind `handle`, opened with WRITE_DAC, the DACL of this one.
+pub fn protect_process_handle(handle: HANDLE) -> io::Result<()> {
+    built(&PROCESS_DACL, PROCESS_DENIED, PROCESS_ALL_ACCESS.0)?.apply(handle)
+}
 
 /// Sets the thread DACL on every thread now, and on each new thread as it starts.
 pub fn protect_threads() {
     std::hint::black_box(&ON_THREAD);
-    let Ok(dacl) = Dacl::new(THREAD_DENIED, THREAD_ALL_ACCESS.0) else {
-        return;
+    // SAFETY: the pseudo handle always has full access to this process.
+    protect_threads_of(unsafe { GetCurrentProcess() });
+}
+
+#[link(name = "ntdll")]
+extern "system" {
+    /// Opens the thread of `process` after `thread` (the first when null).
+    fn NtGetNextThread(
+        process: HANDLE,
+        thread: HANDLE,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        next: *mut HANDLE,
+    ) -> i32;
+}
+
+/// Gives the thread DACL to every thread of `process` (opened with
+/// PROCESS_QUERY_INFORMATION) that still lets this user change its DACL. Threads already
+/// covered refuse WRITE_DAC and are skipped, so calling it again only covers new threads.
+/// Walks that one process, never a snapshot of the whole system. Returns how many it
+/// covered.
+pub fn protect_threads_of(process: HANDLE) -> usize {
+    let Ok(dacl) = built(&THREAD_DACL, THREAD_DENIED, THREAD_ALL_ACCESS.0) else {
+        return 0;
     };
-    let dacl = THREAD_DACL.get_or_init(|| dacl);
-    // SAFETY: no arguments.
-    for id in threads_of(unsafe { GetCurrentProcessId() }) {
-        // SAFETY: a thread of this process, opened only to change its DACL.
-        let opened = unsafe { OpenThread(THREAD_ACCESS_RIGHTS(WRITE_DAC), false, id) };
-        if let Ok(handle) = opened {
-            let _ = dacl.apply(handle);
+    let mut covered = 0;
+    let mut current = HANDLE::default();
+    loop {
+        let mut next = HANDLE::default();
+        // SAFETY: `process` is live; `current` is null or a thread handle from the last call.
+        let status = unsafe {
+            NtGetNextThread(
+                process,
+                current,
+                THREAD_QUERY_LIMITED_INFORMATION.0,
+                0,
+                0,
+                &mut next,
+            )
+        };
+        if !current.0.is_null() {
+            // SAFETY: opened by the previous call.
+            let _ = unsafe { CloseHandle(current) };
+        }
+        if status < 0 {
+            break;
+        }
+        current = next;
+        // SAFETY: a thread handle with QUERY_LIMITED_INFORMATION.
+        let id = unsafe { GetThreadId(next) };
+        // SAFETY: opened only to change its DACL, closed below.
+        if let Ok(handle) = unsafe { OpenThread(THREAD_ACCESS_RIGHTS(WRITE_DAC), false, id) } {
+            covered += usize::from(dacl.apply(handle).is_ok());
             // SAFETY: opened above.
             let _ = unsafe { CloseHandle(handle) };
         }
     }
+    covered
 }
 
-/// The ids of the threads of process `pid`.
+/// The ids of the threads of process `pid`, from a snapshot of the whole system.
+#[cfg(test)]
 pub fn threads_of(pid: u32) -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
     let mut ids = Vec::new();
     // SAFETY: a snapshot of all threads, closed below.
     let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }) else {

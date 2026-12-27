@@ -98,7 +98,8 @@ export function ItemDetail({ item, onEdit, onDelete, onFavorite }: ItemDetailPro
               label="Password"
               copied={copied === "password"}
               drain={drain("password")}
-              mark={isWeak(item) ? "Weak" : item.reused ? "Reused" : null}
+              weak={isWeak(item)}
+              reused={item.reused}
               actions={
                 <>
                   <IconButton size="sm" icon={shown.password ? "eye-off" : "eye"} label={shown.password ? "Hide password" : "Show password"} onClick={() => password.current?.toggle()} />
@@ -177,18 +178,26 @@ interface RowProps {
   actions?: ReactNode;
   copied?: boolean;
   drain?: { clearsAt: number; seconds: number } | null;
-  mark?: string | null;
+  weak?: boolean;
+  reused?: boolean;
 }
 
-function Row({ label, children, actions, copied, drain, mark }: RowProps) {
+function Row({ label, children, actions, copied, drain, weak, reused }: RowProps) {
   const left = drain ? Math.max(0, drain.clearsAt - Date.now()) : 0;
   return (
     <div className={copied ? "drow is-copied" : "drow"}>
       <span className="drow-label" aria-live="polite">
         {copied ? "Copied" : label}
-        {mark && !copied && <span className="drow-mark">{mark}</span>}
       </span>
-      <div className="drow-value">{children}</div>
+      <div className="drow-value">
+        {children}
+        {(weak || reused) && (
+          <span className="drow-marks">
+            {weak && <span className="drow-mark">Weak</span>}
+            {reused && <span className="drow-mark is-reused">Reused</span>}
+          </span>
+        )}
+      </div>
       <div className="drow-actions">{actions}</div>
       {copied && drain && left > 0 && (
         <span

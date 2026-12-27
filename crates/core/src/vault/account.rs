@@ -20,7 +20,7 @@ impl Vault {
         self.check_code(code)?;
         let fresh = Fresh::derive(next, kdf::for_rotation(&self.kdf()))?;
         let recovery = self.core.contents.recovery_key(&self.core.session)?;
-        self.core.rotate(&fresh, &recovery, true, |_, _| Ok(()))
+        self.core.rotate(&fresh, &recovery, |_, _| Ok(()))
     }
 
     /// Replaces the recovery key; the old one stops working, backups included.
@@ -31,16 +31,17 @@ impl Vault {
         self.check_code(code)?;
         let fresh = Fresh::derive(password, kdf::for_rotation(&self.kdf()))?;
         let key = RecoveryKey::generate()?;
-        self.core.rotate(&fresh, &key, true, |c, session| {
-            c.set_recovery_key(session, &key)
-        })?;
+        self.core
+            .rotate(&fresh, &key, |c, session| c.set_recovery_key(session, &key))?;
         Ok(key.groups())
     }
 
-    /// Starts replacing the authenticator, for a lost or new phone.
-    pub fn reset_authenticator_begin(&mut self, password: &str) -> Result<&Enrollment> {
+    /// Starts replacing the authenticator, for a new phone. Needs the password and a
+    /// code from the current one; without the phone, the recovery key is the way.
+    pub fn reset_authenticator_begin(&mut self, password: &str, code: &str) -> Result<&Enrollment> {
         self.usable()?;
         self.check_password(password)?;
+        self.check_code(code)?;
         Ok(self.enrolling.insert(Enrollment::generate()?))
     }
 
@@ -56,8 +57,9 @@ impl Vault {
         let saved = self
             .core
             .commit(|c, session, _| c.set_authenticator(session, &enrollment, step));
-        if saved.is_err() {
-            self.enrolling = Some(enrollment);
+        match saved {
+            Ok(()) => self.core.env.new_authenticator(step),
+            Err(_) => self.enrolling = Some(enrollment),
         }
         saved
     }

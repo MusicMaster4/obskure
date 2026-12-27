@@ -1,5 +1,5 @@
 // Screenshots of every screen and state against the mock, for review and the README.
-//   bun app/tests/shots.mjs [filter] [--sizes]     (dev server must be running)
+//   node app/tests/shots.mjs [filter,filter] [--sizes]    (dev server must be running)
 // BASE defaults to http://localhost:1430/. Images go to .scratch/ui.
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const BASE = process.env.BASE ?? "http://localhost:1430/";
 const OUT = fileURLToPath(new URL("../../.scratch/ui/", import.meta.url));
 const args = process.argv.slice(2);
-const filter = args.find((a) => !a.startsWith("--"));
+const filters = args.find((a) => !a.startsWith("--"))?.split(",") ?? [];
 const sizes = args.includes("--sizes")
   ? [
       { tag: "1080", width: 1080, height: 720, dpr: 1 },
@@ -115,6 +115,56 @@ const SCENES = [
   ["settings-backup", "phase=unlocked&screen=settings&section=backup", async (p) => wait(600)],
   ["settings-updates", "phase=unlocked&screen=settings&section=updates&update=available", async (p) => wait(600)],
   ["settings-updates-current", "phase=unlocked&screen=settings&section=updates", async (p) => wait(600)],
+  ["lock-guard", "phase=locked&guard=1", async (p) => wait(500)],
+  ["vault-save-failed", "phase=unlocked&item=twitch&savefail=1", async (p) => wait(700)],
+  ["vault-amazon", "phase=unlocked&item=amazon", async (p) => wait(700)],
+  ["vault-new-suggested", "phase=unlocked&new=1", async (p) => {
+    await p.getByLabel("Title").fill("Kagi");
+    await p.getByLabel("Username").fill("maren@okafor.studio");
+    await p.getByLabel("Website 1").fill("kagi.com");
+    await p.getByText("Suggested", { exact: true }).waitFor();
+    await wait(600);
+  }],
+  ["generator-recent", "phase=unlocked&screen=generator&code=unlock_only", async (p) => {
+    await p.getByRole("region", { name: "Recent" }).waitFor();
+    await p.locator(".pane-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await p.getByRole("button", { name: "Show password for linear.app" }).click();
+    await wait(700);
+  }],
+  ["generator-clear", "phase=unlocked&screen=generator", async (p) => {
+    await p.getByRole("region", { name: "Recent" }).waitFor();
+    await p.locator(".pane-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await p.getByRole("region", { name: "Recent" }).getByRole("button", { name: "Clear" }).click();
+    await wait(500);
+  }],
+  ["generator-empty", "phase=unlocked&screen=generator&recent=0", async (p) => wait(600)],
+  ["settings-browser-email", "phase=unlocked&screen=settings&section=browser", async (p) => {
+    await p.getByLabel("Default email").fill("maren@okafor.studio");
+    await p.getByLabel("Default email").press("Enter");
+    await wait(300);
+  }],
+  ["settings-browser-email-wrong", "phase=unlocked&screen=settings&section=browser", async (p) => {
+    await p.getByLabel("Default email").fill("maren@");
+    await p.getByLabel("Default email").press("Enter");
+    await wait(500);
+  }],
+  ["settings-code-prompt", "phase=unlocked&screen=settings&section=security&code=always", async (p) => {
+    await p.getByRole("radio", { name: "Only to unlock" }).click();
+    await wait(600);
+  }],
+  ["settings-authenticator", "phase=unlocked&screen=settings&section=security", async (p) => {
+    await p.locator(".srow", { hasText: "Authenticator" }).getByRole("button", { name: "Replace" }).click();
+    await wait(600);
+  }],
+  ["settings-import-skipped", "phase=unlocked&screen=settings&section=backup&skipped=1", async (p) => {
+    await p.getByRole("button", { name: "Import", exact: true }).click();
+    await p.getByRole("button", { name: "Choose CSV file" }).click();
+    await wait(900);
+  }],
+  ["ob-import-skipped", "phase=onboarding&step=import&skipped=1", async (p) => {
+    await p.getByRole("button", { name: "Choose CSV file" }).click();
+    await wait(900);
+  }],
 ];
 
 mkdirSync(OUT, { recursive: true });
@@ -124,7 +174,7 @@ try {
   for (const size of sizes) {
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.dpr });
     for (const [name, query, act] of SCENES) {
-      if (filter && !name.includes(filter)) continue;
+      if (filters.length && !filters.some((f) => name.includes(f))) continue;
       const page = await context.newPage();
       page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
       page.on("console", (m) => m.type() === "error" && problems.push(`${name}: ${m.text()}`));

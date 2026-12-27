@@ -46,6 +46,8 @@ pub struct Vault {
     wrong: u8,
     spent: bool,
     pub(super) enrolling: Option<Enrollment>,
+    /// When the browser saved without asking, for the limit on how often it may.
+    pub(super) auto_saves: Vec<u64>,
 }
 
 impl Vault {
@@ -57,6 +59,7 @@ impl Vault {
             wrong: 0,
             spent: false,
             enrolling: None,
+            auto_saves: Vec::new(),
         }
     }
 
@@ -76,6 +79,12 @@ impl Vault {
         self.core.lock()
     }
 
+    /// The last save did not reach the disk (full, read-only or held open). Changes that
+    /// must not be lost are kept in memory until a save works.
+    pub fn save_failed(&self) -> bool {
+        self.core.save_failed
+    }
+
     /// Refuses everything after too many wrong codes: the app must lock.
     pub(super) fn usable(&self) -> Result<()> {
         if self.spent {
@@ -87,7 +96,7 @@ impl Vault {
 
     /// Whether `codeForSecrets` lets a secret out now. `Always` lets exactly
     /// one out per confirmed code.
-    fn authorize(&mut self) -> Result<()> {
+    pub(super) fn authorize(&mut self) -> Result<()> {
         self.usable()?;
         let now = self.core.env.now();
         match self.core.contents.settings.code_for_secrets {
@@ -101,22 +110,31 @@ impl Vault {
         }
     }
 
-    /// Checks an authenticator code and spends its step. Five wrong in a row
-    /// and the vault refuses everything until it is locked.
+    /// Checks an authenticator code and spends its step, under the same throttle as
+    /// passwords. Five wrong in a row and the vault refuses everything until it is locked.
+    /// A disk that refuses the step does not refuse the code: the step stays in memory.
     pub(super) fn check_code(&mut self, code: &str) -> Result<()> {
         self.usable()?;
         let now = self.core.env.now();
         let authenticator = self.core.contents.authenticator(&self.core.session)?;
-        match authenticator.verify(code, self.core.contents.last_step, now) {
-            Some(step) => {
-                self.core.commit(|c, _, _| {
+        let env = self.core.env.clone();
+        let after = self.core.contents.last_step.max(env.spent_step());
+        let checked = env.attempt_code(|| {
+            authenticator
+                .verify(code, after, now)
+                .ok_or(Error::WrongCode { left: None })
+        });
+        match checked {
+            Ok(step) => {
+                env.spend_step(step);
+                self.core.commit_or_keep(|c, _, _| {
                     c.last_step = step;
                     Ok(())
                 })?;
                 self.wrong = 0;
                 Ok(())
             }
-            None => {
+            Err(Error::WrongCode { .. }) => {
                 self.wrong += 1;
                 let left = CODE_TRIES.saturating_sub(self.wrong);
                 if left == 0 {
@@ -124,6 +142,7 @@ impl Vault {
                 }
                 Err(Error::WrongCode { left: Some(left) })
             }
+            Err(e) => Err(e),
         }
     }
 
@@ -258,6 +277,7 @@ impl Vault {
         self.core.commit(|c, _, now| {
             let e = Self::entry_mut(&mut c.items, id)?;
             e.deleted_at.get_or_insert(now);
+            e.auto_saved_at = None;
             Ok(())
         })
     }
@@ -266,6 +286,7 @@ impl Vault {
         self.usable()?;
         self.core.commit(|c, _, now| {
             let e = Self::entry_mut(&mut c.items, id)?;
+            e.auto_saved_at = None;
             if e.deleted_at.take().is_some() {
                 e.updated_at = now;
             }
@@ -295,7 +316,7 @@ impl Vault {
     }
 
     pub fn settings(&self) -> VaultSettings {
-        self.core.contents.settings
+        self.core.contents.settings.clone()
     }
 
     /// Applies the vault's part of a settings patch and saves.
@@ -303,8 +324,9 @@ impl Vault {
         self.usable()?;
         let next = self.core.contents.settings.apply(patch)?;
         if next != self.core.contents.settings {
+            let stored = next.clone();
             self.core.commit(|c, _, _| {
-                c.settings = next;
+                c.settings = stored;
                 Ok(())
             })?;
             // A code confirmed under one policy must not carry over to a stricter one.

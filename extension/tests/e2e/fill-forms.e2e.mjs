@@ -1,8 +1,9 @@
 // Signup and change-password forms get a generated password, code fields
-// get the one-time code, and a successful submit offers to save or update.
+// get the one-time code, and a successful submit saves a new login (or asks,
+// with automatic saving off) and offers to update a changed password.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { barOn, humanClick, ITEMS, launch, openMenuAt, pick, shown, until, valueOf, waitValue } from "./support.mjs";
+import { barOn, humanClick, ITEMS, launch, openMenuAt, pick, savedOn, shown, until, valueOf, waitValue } from "./support.mjs";
 
 const { github } = ITEMS;
 let b;
@@ -58,7 +59,23 @@ test("one box per digit, in Spanish", async () => {
   await page.close();
 });
 
-test("a new login is offered for saving after the page that follows", async () => {
+test("a new login is saved after the page that follows, and says so", async () => {
+  const page = await open("https://login.example/dark.html");
+  await page.fill("#user", "auto@mail.example");
+  await page.fill("#pass", "Auto-Pass!word9");
+  await Promise.all([page.waitForURL("**/welcome-dark.html"), page.click("button[type=submit]")]);
+  const bar = await savedOn(page);
+  assert.match(bar.text, /Saved auto@mail\.example Undo/);
+  assert.doesNotMatch(bar.text, /Auto-Pass/, "the bar never shows the password");
+  const req = b.requests("save").find((r) => r.username === "auto@mail.example");
+  assert.equal(req.auto, true);
+  assert.equal(req.password, "Auto-Pass!word9");
+  assert.equal(req.url, "https://login.example/dark.html");
+  await page.close();
+});
+
+test("with automatic saving off, a new login is offered for saving after the page that follows", async () => {
+  b.setConfig({ autoSave: false });
   const page = await open("https://login.example/dark.html");
   await page.fill("#user", "new@mail.example");
   await page.fill("#pass", "n3w-Pass!word");
@@ -73,6 +90,7 @@ test("a new login is offered for saving after the page that follows", async () =
   assert.equal(req.password, "n3w-Pass!word");
   assert.equal(req.url, "https://login.example/dark.html");
   assert.equal(req.id, undefined);
+  assert.equal(req.auto, undefined, "asked, so not an automatic save");
   await until(async () => (await shown(page, "bar")).length === 0, 4000, "bar to close");
   await page.close();
 });

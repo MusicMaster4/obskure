@@ -5,8 +5,9 @@
 use obskure_bridge::frame::write_frame;
 use obskure_bridge::pipe::{PipeCloser, PipeWriter};
 use std::io;
-use std::sync::mpsc::{self, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
+use std::time::Instant;
 
 /// Frames waiting for a client that is not reading. A browser reads at once.
 const QUEUE: usize = 32;
@@ -20,12 +21,15 @@ enum Out {
 pub struct Outbox {
     tx: SyncSender<Out>,
     closer: PipeCloser,
+    /// Disconnects when the writer thread ends.
+    done: Receiver<()>,
 }
 
 impl Outbox {
     pub fn start(mut writer: PipeWriter, closer: PipeCloser) -> io::Result<Outbox> {
         let (tx, rx) = mpsc::sync_channel(QUEUE);
-        let done = closer.clone();
+        let (finished, done) = mpsc::channel::<()>();
+        let closing = closer.clone();
         thread::Builder::new()
             .name("obskure-pipe-write".into())
             .spawn(move || {
@@ -35,9 +39,10 @@ impl Outbox {
                         _ => break,
                     }
                 }
-                done.close();
+                closing.close();
+                drop(finished);
             })?;
-        Ok(Outbox { tx, closer })
+        Ok(Outbox { tx, closer, done })
     }
 
     /// Queues a frame. False when the client is too far behind or already gone.
@@ -50,5 +55,14 @@ impl Outbox {
         if self.tx.try_send(Out::Close).is_err() {
             self.closer.close();
         }
+    }
+
+    /// Waits until the writer has finished, at most until `deadline`. True if it has.
+    pub fn wait(&self, deadline: Instant) -> bool {
+        let left = deadline.saturating_duration_since(Instant::now());
+        matches!(
+            self.done.recv_timeout(left),
+            Err(RecvTimeoutError::Disconnected)
+        )
     }
 }

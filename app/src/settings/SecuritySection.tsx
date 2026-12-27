@@ -6,7 +6,7 @@ import { useDebounced, useEscape } from "../lib/hooks";
 import { Enroll } from "../parts/Enroll";
 import { RecoveryGroups } from "../parts/RecoveryGroups";
 import { Select } from "../parts/Select";
-import type { Patch } from "./Settings";
+import { useSettingError, type Patch } from "./Settings";
 import { SettingGroup, SettingRow } from "./Row";
 
 interface Props {
@@ -28,7 +28,8 @@ type Open = "master" | "authenticator" | "recovery" | null;
 export function SecuritySection({ state, settings, patch }: Props) {
   const toast = useToast();
   const [open, setOpen] = useState<Open>(null);
-  const save = (p: Partial<Settings>) => patch(p).catch((e) => toast.show({ text: errorText(e), tone: "bad" }));
+  const failed = useSettingError();
+  const save = (p: Partial<Settings>) => patch(p).catch(failed);
   const toggle = (which: Exclude<Open, null>) => setOpen((o) => (o === which ? null : which));
   useEscape(open !== null, () => setOpen(null));
 
@@ -148,20 +149,24 @@ function ChangeMaster({ onDone, onCancel }: { onDone: () => void; onCancel: () =
 
 function ResetAuthenticator({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const ready = !!password && code.length === 6;
 
-  const begin = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!password || busy) return;
+  const begin = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     try {
-      setEnrollment(await api.resetAuthenticatorBegin({ password }));
+      setEnrollment(await api.resetAuthenticatorBegin({ password, code }));
       setPassword("");
+      setCode("");
     } catch (err) {
       setError(err);
+      setCode("");
     } finally {
       setBusy(false);
     }
@@ -183,9 +188,16 @@ function ResetAuthenticator({ onDone }: { onDone: () => void }) {
 
   return (
     <form className="sform" onSubmit={begin}>
-      <Field label="Master password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus disabled={busy} error={error ? errorText(error) : null} />
+      <Field label="Master password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus disabled={busy} />
+      <div className="ob-field">
+        <span className="ob-field-label">Authenticator code</span>
+        <CodeInput value={code} onChange={setCode} disabled={busy} error={!!error} />
+      </div>
+      <p className={error ? "error-text" : "note"} role={error ? "alert" : undefined}>
+        {error ? errorText(error) : "Lost the phone? Lock and use the recovery key."}
+      </p>
       <div className="actions">
-        <Button type="submit" variant="primary" busy={busy} disabled={!password}>
+        <Button type="submit" variant="primary" busy={busy} disabled={!ready}>
           Continue
         </Button>
       </div>

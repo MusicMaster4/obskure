@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Amazon Registration</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form name="register" method="post" novalidate action="/sites/amazon-home.html" id="ap_register_form">
+  <h1>Create account</h1>
+  <label for="ap_customer_name">Your name</label>
+  <input type="text" maxlength="50" id="ap_customer_name" autocomplete="name" placeholder="First and last name" name="customerName">
+  <label for="ap_email">Mobile number or email</label>
+  <input type="email" maxlength="64" id="ap_email" autocomplete="email" name="email">
+  <label for="ap_password">Password</label>
+  <input type="password" maxlength="1024" id="ap_password" autocomplete="new-password" placeholder="At least 6 characters" name="password" minlength="6">
+  <div class="a-alert-content">Passwords must be at least 6 characters.</div>
+  <label for="ap_password_check">Re-enter password</label>
+  <input type="password" maxlength="1024" id="ap_password_check" autocomplete="new-password" name="passwordCheck">
+  <button type="submit" id="continue">Continue</button>
+  <p>By creating an account, you agree to Amazon's Conditions of Use and Privacy Notice.</p>
+  <p>Already have an account? <a href="/sites/amazon.html">Sign in</a></p>
+</form>
+</body>
+</html>

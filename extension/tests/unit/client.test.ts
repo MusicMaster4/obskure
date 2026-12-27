@@ -289,3 +289,39 @@ describe("against a fake app", () => {
     expect(app.link.seen.map((f) => f.t).slice(0, 3)).toEqual(["hello", "pair", "pair_open"]);
   });
 });
+
+describe("the app says it quits", () => {
+  test("in a session, the link ends as a quit", async () => {
+    const app = new FakeApp();
+    const t = harness(app);
+    t.client.connect();
+    await until(() => t.state() === "unpaired");
+    t.client.pair();
+    await until(() => t.state() === "ready");
+    app.link.send({ t: "quit" });
+    await until(() => !t.client.connected);
+    expect(t.ends.at(-1)?.quit).toBe(true);
+  });
+
+  test("before the session too, locked or unpaired", async () => {
+    for (const locked of [true, false]) {
+      const app = new FakeApp({ locked });
+      const t = harness(app);
+      t.client.connect();
+      await until(() => t.state() === (locked ? "locked" : "unpaired"));
+      app.link.send({ t: "quit" });
+      await until(() => !t.client.connected);
+      expect(t.ends.at(-1)?.quit).toBe(true);
+    }
+  });
+
+  test("an ordinary drop is not a quit", async () => {
+    const app = new FakeApp();
+    const t = harness(app);
+    t.client.connect();
+    await until(() => t.state() === "unpaired");
+    app.link.drop();
+    await until(() => !t.client.connected);
+    expect(t.ends.at(-1)?.quit).toBeUndefined();
+  });
+});

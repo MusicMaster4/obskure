@@ -44,6 +44,9 @@ pub enum Error {
     Mismatch,
     #[error("address is not secure")]
     Insecure,
+    /// The app's own saving rules do not allow saving without asking right now.
+    #[error("needs asking")]
+    Busy,
     #[error("bad signature")]
     BadSignature,
     #[error("file system error: {0}")]
@@ -71,9 +74,11 @@ impl Error {
             Error::Corrupt => "corrupt",
             Error::BadSignature => "bad_signature",
             Error::Io(_) | Error::Device | Error::Random => "io",
-            Error::Invalid(_) | Error::NeedsRecovery | Error::Mismatch | Error::Insecure => {
-                "invalid"
-            }
+            Error::Invalid(_)
+            | Error::NeedsRecovery
+            | Error::Mismatch
+            | Error::Insecure
+            | Error::Busy => "invalid",
         }
     }
 
@@ -84,7 +89,7 @@ impl Error {
             Error::NotFound => "not_found",
             Error::Mismatch => "mismatch",
             Error::Insecure => "insecure",
-            Error::Throttled { .. } => "busy",
+            Error::Throttled { .. } | Error::Busy => "busy",
             _ => "invalid",
         }
     }
@@ -149,5 +154,7 @@ mod tests {
         assert_eq!(Error::Insecure.bridge_code(), "insecure");
         assert_eq!(Error::CodeRequired.bridge_code(), "locked");
         assert_eq!(Error::Corrupt.bridge_code(), "invalid");
+        assert_eq!(Error::Busy.bridge_code(), "busy");
+        assert_eq!(Error::Busy.code(), "invalid");
     }
 }

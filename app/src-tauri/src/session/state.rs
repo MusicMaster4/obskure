@@ -24,6 +24,10 @@ pub struct AppState {
     pub lock_seconds: u32,
     pub retry_at: Option<u64>,
     pub needs_recovery: bool,
+    /// Changes are not reaching the disk. Clears itself when a save works.
+    pub save_failed: bool,
+    /// The app locked itself because a browser asked for many logins in a short time.
+    pub locked_by_guard: bool,
 }
 
 /// How far the auto-lock time may drift before the UI hears about it.
@@ -43,6 +47,8 @@ impl AppState {
             || self.lock_seconds != newer.lock_seconds
             || self.retry_at != newer.retry_at
             || self.needs_recovery != newer.needs_recovery
+            || self.save_failed != newer.save_failed
+            || self.locked_by_guard != newer.locked_by_guard
     }
 }
 
@@ -72,6 +78,8 @@ impl Session {
             lock_seconds: g.lock_minutes * 60,
             retry_at: None,
             needs_recovery: g.info.needs_recovery,
+            save_failed: g.save_failed,
+            locked_by_guard: g.locked_by_guard,
         };
         drop(g);
         AppState {
@@ -95,6 +103,8 @@ mod tests {
             lock_seconds: 600,
             retry_at: None,
             needs_recovery: false,
+            save_failed: false,
+            locked_by_guard: false,
         }
     }
 
@@ -105,7 +115,7 @@ mod tests {
             serde_json::json!({
                 "phase": "unlocked", "version": "1.2.0-testing.3", "channel": "testing",
                 "sealedBy": "tpm", "lockAt": 10_000, "lockSeconds": 600, "retryAt": null,
-                "needsRecovery": false
+                "needsRecovery": false, "saveFailed": false, "lockedByGuard": false
             })
         );
         assert_eq!(channel_of("1.2.0"), Channel::Stable);
@@ -124,5 +134,11 @@ mod tests {
         let mut c = a.clone();
         c.retry_at = Some(5);
         assert!(a.differs(&c));
+        let mut d = a.clone();
+        d.save_failed = true;
+        assert!(a.differs(&d));
+        let mut e = a.clone();
+        e.locked_by_guard = true;
+        assert!(a.differs(&e));
     }
 }

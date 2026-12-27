@@ -2,6 +2,7 @@ import { Button, IconButton, PasswordText, StrengthMeter, Toggle, useToast } fro
 import { useCallback, useEffect, useId, useState } from "react";
 import { api, type Generated, type GeneratorOptions } from "../lib/api";
 import { errorText } from "../lib/errors";
+import { RecentPasswords } from "./RecentPasswords";
 import "./Generator.css";
 
 export interface GeneratorState {
@@ -23,6 +24,7 @@ export function Generator({ state, onState }: GeneratorProps) {
   const [result, setResult] = useState<Generated | null>(null);
   const [copied, setCopied] = useState(false);
   const [spin, setSpin] = useState(0);
+  const [copies, setCopies] = useState(0);
   const lengthId = useId();
 
   const set = (patch: Partial<GeneratorOptions>) => onState({ options: { ...options, ...patch } });
@@ -51,6 +53,7 @@ export function Generator({ state, onState }: GeneratorProps) {
     try {
       await api.copyText({ value: result.value });
       setCopied(true);
+      setCopies((n) => n + 1);
     } catch (e) {
       toast.show({ text: errorText(e), tone: "bad" });
     }
@@ -138,6 +141,8 @@ export function Generator({ state, onState }: GeneratorProps) {
               )}
             </div>
           </div>
+
+          <RecentPasswords version={copies} />
         </div>
       </div>
     </div>

@@ -25,7 +25,11 @@ export function ImportFlow({ onAdded, onDone, doneLabel }: ImportFlowProps) {
     setError(null);
     try {
       const p = await api.importPick();
-      if (p) setPreview(p);
+      if (p) {
+        setPreview(p);
+        // Rows that stay behind live only in that file, so it is kept unless asked.
+        setDeleteFile(p.skipped.length === 0);
+      }
     } catch (e) {
       setError(e);
     } finally {
@@ -92,10 +96,23 @@ export function ImportFlow({ onAdded, onDone, doneLabel }: ImportFlowProps) {
               <dd>{preview.total}</dd>
             </div>
           </dl>
+          {preview.skipped.length > 0 && (
+            <div className="import-skipped" role="note">
+              <p className="import-skipped-head">
+                <Icon name="warning" size={16} />
+                {preview.skipped.length === 1 ? "1 row can't be stored" : `${preview.skipped.length} rows can't be stored`}
+              </p>
+              <ul className="import-skipped-names">
+                {preview.skipped.map((name, i) => (
+                  <li key={i}>{name}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <label className="import-delete">
             <span>
               Delete the file afterwards
-              <small>It holds your passwords in plain text.</small>
+              <small>{preview.skipped.length > 0 ? "Keep it to copy those rows by hand." : "It holds your passwords in plain text."}</small>
             </span>
             <Toggle checked={deleteFile} onChange={setDeleteFile} label="Delete the file afterwards" />
           </label>

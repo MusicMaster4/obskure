@@ -113,6 +113,11 @@ impl Address {
         !self.https
     }
 
+    /// `https`, or a loopback address where `http` is as private.
+    pub(crate) fn secure(&self) -> bool {
+        self.https || self.loopback()
+    }
+
     /// Lowercased registrable domain, or the whole host when it has none,
     /// for grouping duplicates on import.
     pub(crate) fn site_key(&self) -> String {

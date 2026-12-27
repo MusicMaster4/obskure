@@ -8,7 +8,7 @@
 use crate::clock::DAY;
 use crate::crypto::random_array;
 use crate::error::{Error, Result};
-use crate::format::MAX_FILE;
+use crate::format::{self, Header, MAX_FILE, PREFIX};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -128,16 +128,29 @@ pub(crate) fn save(
     staged.commit(backup_at)
 }
 
-/// Deletes every backup of `vault`. Used after the keys change, because older
-/// backups would still open with the old password or recovery key.
-pub(crate) fn remove_backups(vault: &Path) -> Result<()> {
-    let mut first_error = None;
+/// Reads only the header of a vault file.
+pub(crate) fn read_header(path: &Path) -> Result<Header> {
+    let mut file = File::open(path)?;
+    let mut prefix = [0u8; PREFIX];
+    file.read_exact(&mut prefix).map_err(|_| Error::Corrupt)?;
+    let mut header = vec![0u8; format::header_len(&prefix)?];
+    file.read_exact(&mut header).map_err(|_| Error::Corrupt)?;
+    format::parse_header(&header)
+}
+
+/// Deletes the backups of `vault` whose header `stale` picks. A file that is not a
+/// vault is left alone. True when every stale backup is gone.
+pub(crate) fn remove_backups_where(vault: &Path, stale: impl Fn(&Header) -> bool) -> Result<bool> {
+    let mut done = true;
     for (path, _) in list_backups(vault)? {
-        if let Err(e) = fs::remove_file(path) {
-            first_error.get_or_insert(e);
+        match read_header(&path) {
+            Ok(header) if stale(&header) => done &= fs::remove_file(&path).is_ok(),
+            Ok(_) | Err(Error::Corrupt) => {}
+            // Held open or unreadable for now: judge it next time.
+            Err(_) => done = false,
         }
     }
-    first_error.map_or(Ok(()), |e| Err(e.into()))
+    Ok(done)
 }
 
 fn backup(vault: &Path, now: u64) -> Result<()> {
@@ -427,12 +440,11 @@ pub(crate) mod tests {
         let backups = list_backups(&vault).unwrap();
         assert_eq!(backups.len(), 1);
         assert_eq!(fs::read(&backups[0].0).unwrap(), b"one");
-        remove_backups(&vault).unwrap();
-        assert!(list_backups(&vault).unwrap().is_empty());
+        assert_eq!(remove_backups_where(&vault, |_| true), Ok(true));
         assert_eq!(
-            fs::read_dir(&dir.0).unwrap().count(),
-            2,
-            "vault and empty backups folder"
+            list_backups(&vault).unwrap().len(),
+            1,
+            "a file that is not a vault is never judged stale"
         );
     }
 
@@ -470,7 +482,7 @@ pub(crate) mod tests {
 
     /// Opens `path` the way a scanner or backup tool might: sharing read, not delete.
     #[cfg(windows)]
-    fn hold(path: &Path) -> File {
+    pub(crate) fn hold(path: &Path) -> File {
         use std::os::windows::fs::OpenOptionsExt;
         const FILE_SHARE_READ: u32 = 1;
         OpenOptions::new()

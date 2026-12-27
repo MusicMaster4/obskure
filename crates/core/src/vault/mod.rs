@@ -13,19 +13,26 @@ mod importing;
 mod locked;
 mod open;
 mod pending;
+mod recent;
 mod restore;
+mod saving;
 mod setup;
 mod slots;
 
 #[cfg(test)]
+mod disk_tests;
+#[cfg(test)]
+mod saving_tests;
+#[cfg(test)]
 mod tests;
 
-pub use bridge::{CheckAction, CheckResult, Fill, SearchHit, SiteLogin};
+pub use bridge::{Emails, Fill, SearchHit, SiteLogin};
 pub use importing::{ImportPlan, ImportPreview};
 pub use locked::LockedVault;
 pub use open::{CopyField, RevealField, Vault};
 pub use pending::PendingVault;
 pub use restore::Restore;
+pub use saving::{CheckAction, CheckResult, SavedLogin, Undo};
 pub use setup::{Setup, SetupConfirmed};
 
 use crate::crypto::{self, random_array};
@@ -90,7 +97,8 @@ opaque_debug!(
     Setup,
     SetupConfirmed,
     Restore,
-    ImportPlan
+    ImportPlan,
+    Undo
 );
 
 impl<T> From<Rejected<T>> for Error {
@@ -109,6 +117,10 @@ pub(crate) struct Core {
     contents: Contents,
     /// The bytes last read or written, so locking needs no disk access.
     file: VaultBytes,
+    /// The last save did not reach the disk.
+    save_failed: bool,
+    /// Backups sealed under other keys may still be there.
+    prune_pending: bool,
 }
 
 impl Core {
@@ -131,6 +143,8 @@ impl Core {
             session,
             contents,
             file,
+            save_failed: false,
+            prune_pending: true,
         })
     }
 
@@ -156,17 +170,28 @@ impl Core {
             session,
             contents,
             file,
+            save_failed: false,
+            prune_pending: false,
         }
     }
 
-    /// Seals everything under a fresh nonce and writes it atomically,
-    /// verifying the written file decrypts to the same bytes.
+    /// Seals everything under a fresh nonce and writes it atomically, verifying the
+    /// written file decrypts to the same bytes. Then removes stale backups if any may
+    /// be left, whether or not the write worked: a full disk needs the room.
     fn save(&mut self) -> Result<()> {
+        let saved = self.write();
+        self.save_failed = saved.is_err();
+        self.prune_backups();
+        saved
+    }
+
+    fn write(&mut self) -> Result<()> {
         let now = self.env.now();
         self.contents.items.retain(|e| {
             e.deleted_at
                 .is_none_or(|t| t.saturating_add(PURGE_AFTER) > now)
         });
+        self.contents.generated.retain(|g| g.fresh(now));
         self.contents.updated_at = now;
         let plaintext = payload::dump(&self.contents, &self.session)?;
         let mut header = self.header.clone();
@@ -223,14 +248,47 @@ impl Core {
         Ok(value)
     }
 
-    /// New vault key, new salt, new device secret, new slots, then save.
-    /// With `forget_backups`, backups sealed under the old keys are deleted,
-    /// since they would still open with the old password or recovery key.
+    /// Applies a change that must not be lost to a failing disk, such as a spent
+    /// authenticator step or a password just handed out. If the save fails, memory
+    /// keeps the change, `save_failed` says so, and the next save that works writes it.
+    fn commit_or_keep<T>(
+        &mut self,
+        change: impl FnOnce(&mut Contents, &Session, u64) -> Result<T>,
+    ) -> Result<T> {
+        let snapshot = self.contents.clone();
+        let now = self.env.now();
+        match change(&mut self.contents, &self.session, now) {
+            Ok(value) => {
+                let _ = self.save();
+                Ok(value)
+            }
+            Err(e) => {
+                self.contents = snapshot;
+                Err(e)
+            }
+        }
+    }
+
+    /// Deletes backups of this vault sealed under other keys: they would still open
+    /// with an old password or recovery key. Known by their header, never by name or
+    /// date. Tried after every save until none is left, and on every unlock.
+    fn prune_backups(&mut self) {
+        if !self.prune_pending {
+            return;
+        }
+        let (id, salt) = (self.header.vault_id.0, self.header.kdf.salt.0);
+        let stale = |h: &format::Header| h.vault_id.0 == id && h.kdf.salt.0 != salt;
+        if store::remove_backups_where(&self.path, stale) == Ok(true) {
+            self.prune_pending = false;
+        }
+    }
+
+    /// New vault key, new salt, new device secret, new slots, then save. Backups
+    /// sealed under the old keys go with the save.
     fn rotate(
         &mut self,
         fresh: &Fresh,
         recovery: &RecoveryKey,
-        forget_backups: bool,
         change: impl FnOnce(&mut Contents, &Session) -> Result<()>,
     ) -> Result<()> {
         let vk = VaultKey::generate()?;
@@ -242,16 +300,18 @@ impl Core {
         }
         let old_header = std::mem::replace(&mut self.header, header);
         let old_vk = std::mem::replace(&mut self.vk, vk);
-        if let Err(e) = self.save() {
+        // Not `save`: pruning against the new header before it is on disk would delete
+        // every backup of the vault that is still in place.
+        if let Err(e) = self.write() {
             self.header = old_header;
             self.vk = old_vk;
             self.contents = snapshot;
+            self.save_failed = true;
             return Err(e);
         }
-        if forget_backups {
-            // The new vault is in place; a backup that refuses to go away must not undo that.
-            let _ = store::remove_backups(&self.path);
-        }
+        self.save_failed = false;
+        self.prune_pending = true;
+        self.prune_backups();
         Ok(())
     }
 

@@ -4,7 +4,7 @@
 use super::{Effects, Phase, Session, Stage};
 use crate::error::{ApiError, ApiResult};
 use obskure_core::{
-    CodePolicy, CopyField, Error as CoreError, Health, HistoryEntry, ImportPreview, ItemInput,
+    CopyField, Error as CoreError, GeneratedEntry, Health, HistoryEntry, ImportPreview, ItemInput,
     ItemSummary, Otp, PairingKey, PairingSummary, RevealField, SettingsPatch, VaultSettings,
 };
 use std::path::{Path, PathBuf};
@@ -12,14 +12,6 @@ use zeroize::Zeroizing;
 
 /// How long a confirmed code may be spent on loosening `codeForSecrets`.
 const CODE_GRANT_MS: u64 = 60_000;
-
-fn strictness(policy: CodePolicy) -> u8 {
-    match policy {
-        CodePolicy::UnlockOnly => 0,
-        CodePolicy::FiveMinutes => 1,
-        CodePolicy::Always => 2,
-    }
-}
 
 /// How long a copied value stays when the vault is not open to say otherwise.
 const DEFAULT_CLIPBOARD_SECONDS: u32 = 30;
@@ -52,19 +44,46 @@ impl Session {
     }
 
     /// Copies a value the UI already shows: a generated password, the recovery key
-    /// during onboarding. Same clearing rules.
+    /// during onboarding. Same clearing rules. With the vault open it is also kept in
+    /// the recent passwords, unless it is the vault's own recovery key.
     pub fn copy_text(&self, value: &str) -> ApiResult<()> {
         if value.is_empty() || value.len() > 4096 {
             return Err(ApiError::INVALID);
         }
-        let g = self.ready();
-        let seconds = match &g.stage {
-            Stage::Unlocked(v) => v.settings().clipboard_seconds,
-            Stage::Onboarding => DEFAULT_CLIPBOARD_SECONDS,
-            _ => return Err(ApiError::LOCKED),
-        };
-        self.clipboard.copy_secret(value, seconds)?;
-        Ok(())
+        if matches!(self.ready().stage, Stage::Onboarding) {
+            self.clipboard
+                .copy_secret(value, DEFAULT_CLIPBOARD_SECONDS)?;
+            return Ok(());
+        }
+        self.with_vault(|v, _| {
+            v.remember_generated(None, value)?;
+            self.clipboard
+                .copy_secret(value, v.settings().clipboard_seconds)?;
+            Ok(())
+        })
+    }
+
+    /// Recent passwords, newest first.
+    pub fn list_generated(&self) -> ApiResult<Vec<GeneratedEntry>> {
+        self.with_vault(|v, _| Ok(v.generated()))
+    }
+
+    pub fn reveal_generated(&self, id: &str) -> ApiResult<Zeroizing<String>> {
+        self.with_vault(|v, _| v.reveal_generated(id).map_err(Into::into))
+    }
+
+    /// Puts a recent password on the clipboard, under the same rule as `reveal`.
+    pub fn copy_generated(&self, id: &str) -> ApiResult<u32> {
+        self.with_vault(|v, _| {
+            let value = v.reveal_generated(id)?;
+            let seconds = v.settings().clipboard_seconds;
+            self.clipboard.copy_secret(&value, seconds)?;
+            Ok(seconds)
+        })
+    }
+
+    pub fn clear_generated(&self) -> ApiResult<()> {
+        self.with_vault(|v, _| v.clear_generated().map_err(Into::into))
     }
 
     pub fn save_item(&self, item: ItemInput) -> ApiResult<ItemSummary> {
@@ -134,7 +153,7 @@ impl Session {
         self.with_vault(|v, _| Ok(v.settings()))
     }
 
-    /// Applies the vault's four settings. The app applies the other two.
+    /// Applies the vault's settings. The app applies the other two.
     ///
     /// Loosening `codeForSecrets` would let secrets out without the code it asks for,
     /// so it needs a code confirmed within the last minute, spent by the change.
@@ -143,7 +162,7 @@ impl Session {
             let now = v.settings().code_for_secrets;
             let loosens = patch
                 .code_for_secrets
-                .is_some_and(|next| strictness(next) < strictness(now));
+                .is_some_and(|next| next.strictness() < now.strictness());
             if loosens && !self.spend_code_grant() {
                 return Err(CoreError::CodeRequired.into());
             }
@@ -171,23 +190,6 @@ impl Session {
             .unwrap_or_else(|p| p.into_inner())
             .take()
             .is_some_and(|at| now.saturating_sub(at) <= CODE_GRANT_MS)
-    }
-
-    /// A login typed on a page, from the extension. The vault checks the page address.
-    pub fn save_login(
-        &self,
-        url: &str,
-        title: &str,
-        username: &str,
-        password: &str,
-        id: Option<&str>,
-    ) -> ApiResult<String> {
-        let id = self.with_vault(|v, _| {
-            v.save_login(url, title, username, password, id)
-                .map_err(Into::into)
-        })?;
-        self.emit(Effects::ITEMS);
-        Ok(id)
     }
 
     pub fn pairings(&self) -> Vec<PairingSummary> {

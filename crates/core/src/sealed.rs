@@ -19,6 +19,7 @@ pub(crate) enum Field {
     Recovery,
     Pairing,
     Import,
+    Generated,
 }
 
 impl Field {
@@ -32,6 +33,7 @@ impl Field {
             Field::Recovery => b"recovery",
             Field::Pairing => b"pairing",
             Field::Import => b"import",
+            Field::Generated => b"generated",
         }
     }
 }

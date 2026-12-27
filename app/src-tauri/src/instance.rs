@@ -27,6 +27,26 @@ pub enum Wish {
     Show,
     /// Started with `--background`, by the host or at login: only make sure we run.
     Background,
+    /// The tray's Quit, for end-to-end tests of debug builds. Others ignore it.
+    Quit,
+}
+
+impl Wish {
+    fn byte(self) -> u8 {
+        match self {
+            Wish::Background => 0,
+            Wish::Show => 1,
+            Wish::Quit => 2,
+        }
+    }
+
+    fn from_byte(b: u8) -> Wish {
+        match b {
+            1 => Wish::Show,
+            2 => Wish::Quit,
+            _ => Wish::Background,
+        }
+    }
 }
 
 const TAG: usize = 0x0b5c;
@@ -106,7 +126,7 @@ fn send(hwnd: HWND, wish: Wish) {
         // SAFETY: no pointers.
         let _ = unsafe { AllowSetForegroundWindow(pid) };
     }
-    let byte = [u8::from(wish == Wish::Show)];
+    let byte = [wish.byte()];
     let data = COPYDATASTRUCT {
         dwData: TAG,
         cbData: 1,
@@ -188,8 +208,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             WM_COPYDATA => {
                 let copy = &*(lparam.0 as *const COPYDATASTRUCT);
                 if copy.dwData == TAG && copy.cbData == 1 && !data.is_null() {
-                    let show = *(copy.lpData as *const u8) == 1;
-                    (*data)(if show { Wish::Show } else { Wish::Background });
+                    (*data)(Wish::from_byte(*(copy.lpData as *const u8)));
                 }
                 LRESULT(1)
             }
@@ -246,9 +265,14 @@ mod tests {
             claim(&id, Wish::Show, |_| {}).unwrap(),
             Claim::Running
         ));
+        assert!(matches!(
+            claim(&id, Wish::Quit, |_| {}).unwrap(),
+            Claim::Running
+        ));
         let wait = Duration::from_secs(5);
         assert_eq!(rx.recv_timeout(wait).unwrap(), Wish::Background);
         assert_eq!(rx.recv_timeout(wait).unwrap(), Wish::Show);
+        assert_eq!(rx.recv_timeout(wait).unwrap(), Wish::Quit);
         drop(first);
         let again = claim(&id, Wish::Show, |_| {}).unwrap();
         assert!(

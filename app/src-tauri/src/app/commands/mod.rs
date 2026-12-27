@@ -7,6 +7,7 @@
 pub mod account;
 pub mod browser;
 pub mod files;
+pub mod generated;
 pub mod items;
 pub mod settings;
 pub mod update;

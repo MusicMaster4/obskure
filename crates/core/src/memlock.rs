@@ -1,4 +1,5 @@
-//! Fixed-size secret buffers in pages of their own, locked in RAM on Windows.
+//! Fixed-size secret buffers in pages of their own, locked in RAM on Windows
+//! and left out of any crash dump Windows Error Reporting writes.
 //!
 //! Each buffer gets whole pages so unlocking it on drop can never unlock a
 //! neighbour. Locking is best effort: if Windows refuses (working set quota),
@@ -36,6 +37,7 @@ impl<const N: usize> Locked<N> {
             handle_alloc_error(layout)
         };
         let locked = os::lock(raw, layout.size());
+        os::exclude_from_dumps(raw, layout.size());
         Locked { ptr, locked }
     }
 
@@ -68,6 +70,7 @@ impl<const N: usize> Drop for Locked<N> {
         // SAFETY: the allocation is `layout.size()` bytes long and owned by us.
         let all = unsafe { std::slice::from_raw_parts_mut(raw, layout.size()) };
         all.zeroize();
+        os::include_in_dumps(raw);
         if self.locked {
             os::unlock(raw, layout.size());
         }
@@ -84,6 +87,8 @@ mod os {
     extern "system" {
         fn VirtualLock(address: *const c_void, size: usize) -> i32;
         fn VirtualUnlock(address: *const c_void, size: usize) -> i32;
+        fn WerRegisterExcludedMemoryBlock(address: *const c_void, size: u32) -> i32;
+        fn WerUnregisterExcludedMemoryBlock(address: *const c_void) -> i32;
     }
 
     pub(super) fn lock(ptr: *mut u8, len: usize) -> bool {
@@ -95,6 +100,17 @@ mod os {
         // SAFETY: same region that was locked; failure only means it was already unlocked.
         unsafe { VirtualUnlock(ptr.cast(), len) };
     }
+
+    /// Best effort: Windows keeps a limited number of these per process.
+    pub(super) fn exclude_from_dumps(ptr: *mut u8, len: usize) {
+        // SAFETY: `ptr..ptr + len` is a live allocation owned by the caller.
+        unsafe { WerRegisterExcludedMemoryBlock(ptr.cast(), len as u32) };
+    }
+
+    pub(super) fn include_in_dumps(ptr: *mut u8) {
+        // SAFETY: only forgets the registration made for this address.
+        unsafe { WerUnregisterExcludedMemoryBlock(ptr.cast()) };
+    }
 }
 
 #[cfg(not(windows))]
@@ -104,6 +120,10 @@ mod os {
     }
 
     pub(super) fn unlock(_ptr: *mut u8, _len: usize) {}
+
+    pub(super) fn exclude_from_dumps(_ptr: *mut u8, _len: usize) {}
+
+    pub(super) fn include_in_dumps(_ptr: *mut u8) {}
 }
 
 #[cfg(test)]
@@ -127,5 +147,23 @@ mod tests {
     fn locks_on_windows() {
         let key = Locked::<32>::from_slice(&[1; 32]);
         assert!(key.is_locked());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pages_are_excluded_from_dumps_while_alive() {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn WerUnregisterExcludedMemoryBlock(address: *const std::ffi::c_void) -> i32;
+        }
+        let key = Locked::<32>::zeroed();
+        let raw = key.ptr.as_ptr().cast::<std::ffi::c_void>();
+        // Unregistering succeeds only for a registered block; register it again after.
+        // SAFETY: the address of a live allocation.
+        assert_eq!(unsafe { WerUnregisterExcludedMemoryBlock(raw) }, 0);
+        os::exclude_from_dumps(raw.cast(), PAGE);
+        drop(key);
+        // SAFETY: as above; the block was unregistered on drop.
+        assert_ne!(unsafe { WerUnregisterExcludedMemoryBlock(raw) }, 0);
     }
 }

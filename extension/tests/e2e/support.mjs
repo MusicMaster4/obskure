@@ -127,6 +127,7 @@ export async function launch({
   headers = {},
   extDir = EXT_DIR,
   viewport = { width: 1100, height: 760 },
+  scale = 1,
   ignoreDefaultArgs = [],
 } = {}) {
   if (!hostRegistered()) throw new Error("Run through tests/e2e/run.mjs, which registers the fake host");
@@ -144,6 +145,7 @@ export async function launch({
     executablePath: findChromium(),
     headless: true,
     viewport,
+    deviceScaleFactor: scale,
     ignoreDefaultArgs,
     env: { ...process.env, OBSKURE_FAKE_DIR: fake },
     args: [
@@ -195,6 +197,8 @@ export async function launch({
       // End that first link so the worker reconnects with the pairing id.
       setConfig({ kick: Date.now() });
       await until(() => answered("session"), 15000, "a session");
+      // The worker asks for the status once it has the session: from then on it says "ready" to pages.
+      await until(() => readLog().some((e) => e.req?.op === "status"), 15000, "the worker to be ready");
     }
   } catch (e) {
     await context.close().catch(() => undefined);
@@ -345,4 +349,46 @@ export function barOn(page, ms = 8000) {
     const bars = await shown(page, "bar");
     return bars.length && bars[0].text.includes("?") ? bars[0] : null;
   }, ms, "save bar");
+}
+
+/** The bar once it says a login was saved without asking. */
+export function savedOn(page, ms = 8000) {
+  return until(async () => {
+    const bars = await shown(page, "bar");
+    return bars.length && /^Saved\b/.test(bars[0].text) ? bars[0] : null;
+  }, ms, "Saved bar");
+}
+
+/** The button in our UI whose text is exactly `text`. */
+export async function button(page, text) {
+  return until(async () => (await shown(page, "btn")).find((x) => x.text === text), 6000, `button ${text}`);
+}
+
+/** The default email bar, once it shows. */
+export function signupBarOn(page, ms = 8000) {
+  return until(async () => (await shown(page, "bar")).find((x) => x.text.includes("Use default email")), ms, "default email bar");
+}
+
+/** Waits `ms`, then tells whether any bar of ours is drawn. */
+export async function barAfter(page, ms = 1500) {
+  await sleep(ms);
+  return (await shown(page, "bar")).length > 0;
+}
+
+export const barGone = (page, ms = 4000) => until(async () => (await shown(page, "bar")).length === 0, ms, "the bar to go away");
+
+/** The rows of our menu, once some show. */
+export const rowsOn = (page, ms = 6000, frame = page.mainFrame()) =>
+  until(async () => {
+    const rows = await shown(page, "row", frame);
+    return rows.length ? rows : null;
+  }, ms, "menu rows");
+
+/** The tab the shortcut would act on, then the shortcut itself, through the worker's own listener. */
+export async function pressShortcut(b, page) {
+  await page.bringToFront();
+  await b.sw.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    chrome.commands.onCommand.dispatch("fill", tab);
+  });
 }

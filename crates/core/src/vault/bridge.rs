@@ -1,7 +1,8 @@
 //! What the extension may ask for, and paired browsers. Every address check
 //! happens here, against the item, never on the extension's word.
 
-use super::open::{new_id, Vault};
+use super::open::Vault;
+use crate::email::is_email;
 use crate::error::{Error, Result};
 use crate::items::{Entry, ItemKind};
 use crate::keys::PairingKey;
@@ -11,9 +12,11 @@ use crate::totp::{Otp, Totp};
 use crate::urlmatch::{match_addresses, Address, UrlMatch};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use zeroize::Zeroizing;
 
 const SEARCH_LIMIT: usize = 50;
+const EMAILS: usize = 4;
 
 /// One login offered for a page: the `match` reply in `docs/PROTOCOL.md`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -60,29 +63,21 @@ impl Serialize for Fill {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum CheckAction {
-    None,
-    Save,
-    Update,
-}
-
-/// The `check` reply: whether to offer saving a login just typed.
+/// The `emails` reply: addresses to offer in an empty email field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct CheckResult {
-    pub action: CheckAction,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    pub title: String,
+pub struct Emails {
+    /// From Settings, or none.
+    pub default: Option<String>,
+    /// The addresses most used in the vault, at most 4, without the default.
+    pub emails: Vec<String>,
 }
 
-fn page(url: &str) -> Result<Address> {
+pub(super) fn page(url: &str) -> Result<Address> {
     Address::page(url).ok_or(Error::Invalid("url"))
 }
 
 /// The best relation between a page and any of an item's addresses.
-fn best(entry: &Entry, page: &Address) -> UrlMatch {
+pub(super) fn best(entry: &Entry, page: &Address) -> UrlMatch {
     entry
         .addresses()
         .map(|a| match_addresses(page, &a))
@@ -90,7 +85,7 @@ fn best(entry: &Entry, page: &Address) -> UrlMatch {
         .unwrap_or(UrlMatch::None)
 }
 
-fn recency(e: &Entry) -> u64 {
+pub(super) fn recency(e: &Entry) -> u64 {
     e.used_at.unwrap_or(0).max(e.updated_at)
 }
 
@@ -103,7 +98,7 @@ impl Vault {
     }
 
     /// The item, if `url` may receive it.
-    fn entry_for(&self, id: &str, url: &str) -> Result<&Entry> {
+    pub(super) fn entry_for(&self, id: &str, url: &str) -> Result<&Entry> {
         let page = page(url)?;
         let entry = self.live_entry(id)?;
         match best(entry, &page) {
@@ -187,100 +182,44 @@ impl Vault {
         Ok(otp)
     }
 
-    /// Whether a login just typed on a page is new, changed, or already saved.
-    pub fn check_login(&self, url: &str, username: &str, password: &str) -> Result<CheckResult> {
+    /// Addresses to offer when signing up on the page at `url`: the default email, and
+    /// the usernames that look like addresses, most used first, then most recent.
+    pub fn emails(&self, url: &str) -> Result<Emails> {
         self.usable()?;
-        let page = page(url)?;
-        let title = page.display_host();
-        if password.is_empty() {
-            return Ok(CheckResult {
-                action: CheckAction::None,
-                id: None,
-                title,
-            });
-        }
-        let username = username.trim();
-        let print = self.core.session.fingerprint(password.as_bytes());
-        let same_user = self
-            .core
-            .contents
-            .items
-            .iter()
-            .filter(|e| {
-                e.live()
-                    && e.kind == ItemKind::Login
-                    && e.username == username
-                    && best(e, &page).usable()
-            })
-            .max_by_key(|e| (best(e, &page), recency(e)));
-        Ok(match same_user {
-            Some(e) if e.fingerprint == Some(print) => CheckResult {
-                action: CheckAction::None,
-                id: Some(e.id.clone()),
-                title: e.title.clone(),
-            },
-            Some(e) => CheckResult {
-                action: CheckAction::Update,
-                id: Some(e.id.clone()),
-                title: e.title.clone(),
-            },
-            None => CheckResult {
-                action: CheckAction::Save,
-                id: None,
-                title,
-            },
-        })
-    }
-
-    /// Saves a login typed on a page: a new item for the page's origin, or a
-    /// new password for `id`, which must match the page.
-    pub fn save_login(
-        &mut self,
-        url: &str,
-        title: &str,
-        username: &str,
-        password: &str,
-        id: Option<&str>,
-    ) -> Result<String> {
-        self.usable()?;
-        let page = page(url)?;
-        if password.is_empty()
-            || password.len() > 4096
-            || username.len() > 1024
-            || title.len() > 1024
-        {
-            return Err(Error::Invalid("login"));
-        }
-        if let Some(id) = id {
-            self.entry_for(id, url)?;
-        }
-        let username = username.trim().to_owned();
-        let title = match title.trim() {
-            "" => page.display_host(),
-            t => t.to_owned(),
-        };
-        let id = id.map(str::to_owned);
-        self.core.commit(|c, session, now| {
-            let entry = match id {
-                Some(id) => c
-                    .items
-                    .iter_mut()
-                    .find(|e| e.id == id)
-                    .ok_or(Error::NotFound)?,
-                None => {
-                    let mut e = Entry::new(new_id()?, ItemKind::Login, now);
-                    e.title = title;
-                    e.urls = vec![page.origin()];
-                    c.items.push(e);
-                    c.items.last_mut().ok_or(Error::NotFound)?
-                }
-            };
-            if !username.is_empty() {
-                entry.username = username;
+        page(url)?;
+        let settings = &self.core.contents.settings;
+        let default = Some(settings.default_email.clone()).filter(|e| !e.is_empty());
+        let skip = default.as_deref().map(str::to_lowercase);
+        // Lowercased address to (uses, latest use, spelling of the latest use).
+        let mut seen: HashMap<String, (usize, u64, &str)> = HashMap::new();
+        for e in &self.core.contents.items {
+            if !e.live() || e.kind != ItemKind::Login || !is_email(&e.username) {
+                continue;
             }
-            entry.set_password(session, Some(password), now)?;
-            entry.updated_at = now;
-            Ok(entry.id.clone())
+            let key = e.username.to_lowercase();
+            if skip.as_ref() == Some(&key) {
+                continue;
+            }
+            let slot = seen.entry(key).or_insert((0, 0, &e.username));
+            slot.0 += 1;
+            if recency(e) >= slot.1 {
+                slot.1 = recency(e);
+                slot.2 = &e.username;
+            }
+        }
+        let mut ranked: Vec<(String, (usize, u64, &str))> = seen.into_iter().collect();
+        ranked.sort_by(|(ka, a), (kb, b)| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| ka.cmp(kb))
+        });
+        Ok(Emails {
+            default,
+            emails: ranked
+                .into_iter()
+                .take(EMAILS)
+                .map(|(_, (_, _, spelled))| spelled.to_owned())
+                .collect(),
         })
     }
 

@@ -98,12 +98,23 @@ try {
       transformCallback: () => next++,
       unregisterCallback: () => {},
       invoke: async (cmd) => {
-        if (cmd === "get_state") return { phase: "locked", version: "0.1.0", channel: "stable", sealedBy: "tpm", lockAt: null, lockSeconds: 600, retryAt: null, needsRecovery: false };
+        if (cmd === "get_state") return { phase: "locked", version: "0.1.0", channel: "stable", sealedBy: "tpm", lockAt: null, lockSeconds: 600, retryAt: null, needsRecovery: false, saveFailed: false, lockedByGuard: false };
         if (cmd === "plugin:event|listen") return next++;
         if (cmd === "plugin:window|is_maximized") return false;
         return null;
       },
     };
+  });
+  // What the first content holds, before anything is painted: every lock builds a new window.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      const root = document.getElementById("root");
+      if (!root?.firstChild) return;
+      observer.disconnect();
+      const input = document.querySelector("input[aria-label='Master password']");
+      const form = document.querySelector(".gate-form");
+      window.__first = { gate: !!document.querySelector(".gate"), focused: !!input && document.activeElement === input, animation: form ? getComputedStyle(form).animationName : null };
+    }).observe(document, { childList: true, subtree: true });
   });
   page.on("console", (m) => /Content Security Policy|Refused to/i.test(m.text()) && violations.push(m.text()));
   await page.goto(origin);
@@ -113,6 +124,11 @@ try {
     return !!c && c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
   });
   if (!moonPainted) fail("the moon did not paint under the CSP");
+  const first = await page.evaluate(() => window.__first);
+  if (!first?.gate) fail("the first content was not the lock screen");
+  else if (!first.focused) fail("the password field had no focus in the first frame");
+  else if (first.animation !== "none") fail(`the lock screen animates in on first paint: ${first.animation}`);
+  else console.log("  first frame: lock screen, focused, still");
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(500);
   const loadedFonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family));

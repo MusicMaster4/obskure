@@ -14,6 +14,8 @@
  *   item=<id>  edit=1  new=1  q=<search>  empty=1  throttle=<seconds>  recovery=1
  *   code=always|five_minutes|unlock_only  update=available|checking|downloading|installing|error
  *   pairing=1  sealed=tpm|dpapi  latency=<factor, 0 for tests>  pick=cancel  lockin=<seconds>
+ *   recent=0 (no recent passwords)  savefail=1  guard=1 (locked by the browser guard)
+ *   skipped=1 (import has rows it cannot store)  email=<default email>
  */
 import {
   useBackend,
@@ -25,6 +27,7 @@ import {
   type ErrorCode,
   type Events,
   type Generated,
+  type GeneratedEntry,
   type GeneratorOptions,
   type Health,
   type HistoryEntry,
@@ -60,6 +63,10 @@ interface Item {
   passwordUpdatedAt: number | null;
   deletedAt: number | null;
   history: HistoryEntry[];
+}
+
+interface Kept extends GeneratedEntry {
+  password: string;
 }
 
 const fail = (code: ErrorCode, extra: Partial<ApiError> = {}): ApiError => ({ code, ...extra });
@@ -109,7 +116,7 @@ const SEEDS: Seed[] = [
   { title: "Cloudflare", url: "https://dash.cloudflare.com/login", user: STUDIO, pw: "Vq8#mT3kWz6!pR", otp: true, age: 560, pwAge: 70 },
   { title: "DigitalOcean", url: "https://cloud.digitalocean.com/login", user: STUDIO, pw: "Hx4$rN7vQm2@tK", otp: true, age: 540, pwAge: 110 },
   { title: "npm", url: "https://www.npmjs.com/login", user: "marenokafor", pw: "Wd9!kP3xZq7#mV", otp: true, age: 700, pwAge: 180 },
-  { title: "Twitch", url: "https://www.twitch.tv", user: "quiet_otter", pw: "Brightwater#42", age: 610, pwAge: 610 },
+  { title: "Twitch", url: "https://www.twitch.tv", user: "quiet_otter", pw: "sunflower22", age: 610, pwAge: 610 },
   { title: "Strava", url: "https://www.strava.com/login", user: ME, pw: "Okafor1990!", age: 1600, pwAge: 1500 },
   { title: "Home router", url: "http://192.168.1.1", user: "admin", pw: "admin1234", age: 1700, pwAge: 1700, notes: "FRITZ!Box 7590, hallway cupboard." },
   { title: "Wise", url: "https://wise.com/login", user: ME, pw: "qR5#tW8mKz2!vN", age: 330, pwAge: 50 },
@@ -135,6 +142,18 @@ const IMPORTED: Array<[string, string, string]> = [
   ["Strava", "https://www.strava.com", ME],
   ["Goodreads", "https://www.goodreads.com", ME],
 ];
+
+/** Recent passwords: the site they were made for ("" in the app) and their age in minutes. */
+const RECENT: Array<[string, number]> = [
+  ["linear.app", 4],
+  ["", 95],
+  ["kagi.com", 26 * 60],
+  ["shop.wildbakery.de", 9 * 24 * 60],
+];
+
+const SKIPPED = ["Row 12", "Sparkasse", "Row 31"];
+
+const STRICT: Record<Settings["codeForSecrets"], number> = { always: 2, five_minutes: 1, unlock_only: 0 };
 
 const WORDS =
   "acorn amber anchor aspen atlas autumn badge basil beacon birch bison blossom bramble breeze brook cabin cactus candle canyon cedar chalk cherry cinder clover cobalt comet copper coral cotton crane crater crystal cypress dawn delta desert dune ember falcon fern fjord flint forest fossil galaxy garnet geyser glacier granite gravel harbor hazel heron hollow horizon island ivory jasper juniper kelp kestrel lagoon lantern larch lava lichen linen lotus lucid lunar maple marble meadow meteor mint mist moss nebula nectar nickel north oasis ocean olive onyx opal orbit orchid otter oyster pebble pepper pilot pine planet plum polar prairie quartz quiet raven reef ridge river robin saffron sage salt sapphire shadow shore signal silver slate solar sparrow spruce stone storm summit swan thistle thunder tidal timber topaz tulip tundra valley velvet violet walnut willow winter zephyr".split(
@@ -343,11 +362,17 @@ class MockBackend {
   private timers: number[] = [];
   private latency = 1;
   private pickCancels = false;
+  private skippedRows = false;
+  private saveFailed = false;
+  private lockedByGuard = false;
+  private generated: Kept[] = [];
   private settings: Settings = {
     autoLockMinutes: 10,
     codeForSecrets: "five_minutes",
     clipboardSeconds: 30,
-    autofill: false,
+    autofill: true,
+    autoSave: true,
+    defaultEmail: "",
     launchAtLogin: false,
     autoUpdate: true,
   };
@@ -363,7 +388,14 @@ class MockBackend {
     const now = Date.now();
     this.latency = params.has("latency") ? Number(params.get("latency")) || 0 : 1;
     this.pickCancels = params.get("pick") === "cancel";
-    if (params.get("empty") !== "1") this.items = SEEDS.map((s, i) => this.fromSeed(s, i, now));
+    this.skippedRows = params.get("skipped") === "1";
+    this.saveFailed = params.get("savefail") === "1";
+    this.lockedByGuard = params.get("guard") === "1";
+    this.settings.defaultEmail = params.get("email") ?? "";
+    if (params.get("empty") !== "1") {
+      this.items = SEEDS.map((s, i) => this.fromSeed(s, i, now));
+      if (params.get("recent") !== "0") for (const [h, minutes] of [...RECENT].reverse()) this.keep(h, now - minutes * MINUTE);
+    }
     const phase = params.get("phase");
     this.phase = phase === "onboarding" || phase === "code" || phase === "unlocked" ? phase : "locked";
     if (this.phase === "code") this.codePhaseEnds = now + 2 * MINUTE;
@@ -478,7 +510,22 @@ class MockBackend {
       lockSeconds: this.settings.autoLockMinutes * 60,
       retryAt: this.retryAt && this.retryAt > Date.now() ? this.retryAt : null,
       needsRecovery: this.needsRecovery,
+      saveFailed: this.saveFailed,
+      lockedByGuard: this.lockedByGuard,
     };
+  }
+
+  /** Like the vault: 50 at most, 30 days, newest first. */
+  private keep(host: string, createdAt = Date.now(), password?: string): void {
+    const value = password ?? generate({ mode: "random", length: 20, upper: true, digits: true, symbols: true, readable: true, words: 4, separator: "-" }).value;
+    const entry: Kept = { id: `g${hash(`${host}:${createdAt}:${value}`).toString(36)}`, host, createdAt, password: value };
+    this.generated = [entry, ...this.generated.filter((g) => g.password !== value)].filter((g) => Date.now() - g.createdAt < 30 * DAY).slice(0, 50);
+  }
+
+  private kept(id: string): Kept {
+    const g = this.generated.find((x) => x.id === id);
+    if (!g) throw fail("not_found");
+    return g;
   }
 
   private setPhase(phase: AppState["phase"]): void {
@@ -716,7 +763,6 @@ class MockBackend {
           }
           throw fail("wrong_password", { left: 5 - this.failedPasswords });
         }
-        this.failedPasswords = 0;
         this.setPhase("code");
         return;
       }
@@ -726,7 +772,9 @@ class MockBackend {
         try {
           this.checkCode(a.code);
         } catch (e) {
+          // Wrong codes and wrong passwords share one count.
           this.wrongCodes += 1;
+          this.failedPasswords += 1;
           const left = 5 - this.wrongCodes;
           if (left <= 0) {
             this.setPhase("locked");
@@ -735,6 +783,8 @@ class MockBackend {
           throw fail("wrong_code", { left });
         }
         this.lastCodeAt = Date.now();
+        this.failedPasswords = 0;
+        this.lockedByGuard = false;
         this.setPhase("unlocked");
         return;
       }
@@ -788,13 +838,45 @@ class MockBackend {
       }
       case "copy_text":
         if (this.phase !== "unlocked" && this.phase !== "onboarding") throw fail("locked");
+        if (!a.value || a.value.length > 4096) throw fail("invalid");
         await this.wait(40);
+        if (this.phase === "unlocked") this.keep("", Date.now(), a.value);
         this.copied();
         return;
-      case "save_item":
+      case "list_generated":
+        this.requireUnlocked();
+        await this.wait(60);
+        this.generated = this.generated.filter((g) => Date.now() - g.createdAt < 30 * DAY);
+        return this.generated.map(({ id, host, createdAt }) => ({ id, host, createdAt }));
+      case "reveal_generated": {
+        this.requireUnlocked();
+        const g = this.kept(a.id);
+        this.requireCode();
+        await this.wait(80);
+        return g.password;
+      }
+      case "copy_generated":
+        this.requireUnlocked();
+        this.kept(a.id);
+        this.requireCode();
+        await this.wait(60);
+        this.copied();
+        return;
+      case "clear_generated":
+        this.requireUnlocked();
+        await this.wait(80);
+        this.generated = [];
+        return;
+      case "save_item": {
         this.requireUnlocked();
         await this.wait(250);
-        return this.save(a.item);
+        const saved = this.save(a.item);
+        if (this.saveFailed) {
+          this.saveFailed = false;
+          this.emit("state", this.state());
+        }
+        return saved;
+      }
       case "delete_item":
         this.requireUnlocked();
         this.item(a.id).deletedAt = Date.now();
@@ -829,7 +911,15 @@ class MockBackend {
         if (this.pickCancels) return null;
         const existing = new Set(this.items.filter((i) => !i.deletedAt).map((i) => i.title));
         const fresh = IMPORTED.filter(([t]) => !existing.has(t)).length;
-        this.importPreview = { file: "C:\\Users\\maren\\Downloads\\Chrome Passwords.csv", source: "Chrome", total: IMPORTED.length, fresh, duplicates: IMPORTED.length - fresh };
+        const skipped = this.skippedRows ? [...SKIPPED] : [];
+        this.importPreview = {
+          file: "C:\\Users\\maren\\Downloads\\Chrome Passwords.csv",
+          source: "Chrome",
+          total: IMPORTED.length + skipped.length,
+          fresh,
+          duplicates: IMPORTED.length - fresh,
+          skipped,
+        };
         return this.importPreview;
       }
       case "import_commit": {
@@ -858,6 +948,15 @@ class MockBackend {
         const patch = a.patch;
         if (patch.autoLockMinutes !== undefined && (patch.autoLockMinutes < 1 || patch.autoLockMinutes > 240)) throw fail("invalid");
         if (patch.clipboardSeconds !== undefined && (patch.clipboardSeconds < 10 || patch.clipboardSeconds > 120)) throw fail("invalid");
+        if (patch.defaultEmail !== undefined) {
+          const email = patch.defaultEmail;
+          if (typeof email !== "string" || email.length > 254 || (email !== "" && !/^[^\s@]+@[^\s@]+$/.test(email))) throw fail("invalid");
+        }
+        if (patch.codeForSecrets !== undefined && STRICT[patch.codeForSecrets] < STRICT[this.settings.codeForSecrets]) {
+          // Asking less often needs a code typed just now.
+          if (!this.grant || Date.now() - this.lastCodeAt > MINUTE) throw fail("code_required");
+          this.grant = false;
+        }
         this.settings = { ...this.settings, ...patch };
         if (patch.autoLockMinutes !== undefined) {
           this.touch(true);
@@ -877,6 +976,7 @@ class MockBackend {
         this.requireUnlocked();
         await this.wait(1000);
         if (String(a.password).startsWith("wrong")) throw fail("wrong_password");
+        this.checkCode(a.code);
         this.pendingEnrollment = enrollment();
         return this.pendingEnrollment;
       }

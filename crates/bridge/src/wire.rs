@@ -82,6 +82,8 @@ pub enum AppFrame {
         d: Vec<u8>,
     },
     Offline,
+    /// The owner is quitting the app: stay away until they click something of ours.
+    Quit,
 }
 
 impl ExtFrame {
@@ -147,6 +149,7 @@ mod tests {
 
         assert_eq!(AppFrame::Ready.to_json(), br#"{"t":"ready"}"#);
         assert_eq!(AppFrame::Offline.to_json(), br#"{"t":"offline"}"#);
+        assert_eq!(AppFrame::Quit.to_json(), br#"{"t":"quit"}"#);
         assert_eq!(
             HostHeader::new("chrome").to_json(),
             br#"{"host":1,"browser":"chrome","origin":"chrome-extension://hjeamaeppfbienbpfalmjlajogcadadp/"}"#

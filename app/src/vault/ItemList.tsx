@@ -94,7 +94,10 @@ export function ItemList({ items, total, selected, onSelect, query, onQuery, onN
         </span>
         {(weak || it.reused) && (
           <Tooltip label={weak && it.reused ? "Weak and reused" : weak ? "Weak password" : "Reused password"} side="left">
-            <span className={weak ? "row-mark is-weak" : "row-mark"} aria-label={weak ? "Weak password" : "Reused password"} role="img" />
+            <span className="row-marks" role="img" aria-label={weak && it.reused ? "Weak and reused password" : weak ? "Weak password" : "Reused password"}>
+              {weak && <span className="row-mark is-weak" />}
+              {it.reused && <span className="row-mark" />}
+            </span>
           </Tooltip>
         )}
       </li>

@@ -24,3 +24,17 @@
 @media (max-width: 940px) {
   .gen-toggles { grid-template-columns: 1fr; }
 }
+
+.recent { margin-top: 40px; }
+.recent-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin: 0 0 8px 2px; }
+.recent-title { font-size: var(--t-xs); font-weight: 600; color: var(--ash); letter-spacing: 0.02em; }
+.recent-head > .link { margin: 0; font-size: var(--t-xs); }
+.recent-confirm { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--ash); animation: fade-in var(--fast) var(--ease); }
+.recent-confirm > span { margin-right: 6px; }
+.recent-list { display: flex; flex-direction: column; gap: 2px; border-radius: var(--r-lg); overflow: hidden; }
+.recent-row { display: flex; align-items: center; gap: 16px; min-height: 54px; padding: 6px 10px 6px 16px; background: var(--shelf); }
+.recent-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; }
+.recent-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: var(--bone); }
+.recent-site.is-here { color: var(--ash); }
+.recent-when { font-size: var(--t-xs); color: var(--ash); }
+.recent-row .ob-obscured { font-size: var(--t-sm); }

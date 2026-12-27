@@ -1,8 +1,9 @@
 /** The popup talks over a port named "popup". Only our own popup page may open it. */
-import { parsePopupRequest, type PopupPush, type PopupRequest, type PopupStatus, type SiteReply, type WorkerMessage } from "../shared/messages";
+import { parsePopupRequest, type PopupPush, type PopupRequest, type PopupStatus, type SiteReply } from "../shared/messages";
 import { pageAddress } from "../shared/url";
 import { client, demand } from "./app";
 import type { ClientStatus } from "./client";
+import { fillSaved, sendFill } from "./fill";
 import { ClientError } from "./ops";
 import { framesMatches } from "./sites";
 import { loadTop } from "./store";
@@ -79,19 +80,13 @@ async function handle(m: PopupRequest): Promise<object> {
     case "fill": {
       const target = fillTarget(tab(m.tabId));
       if (!target) throw new ClientError("not_found");
-      const c = await client.request("fill", { id: m.id, url: target.addr.url });
-      tab(m.tabId).lastFill = { id: m.id, username: c.username, origin: target.addr.origin, at: Date.now() };
-      const msg: WorkerMessage = { t: "fill", auto: false, mode: "login", username: c.username, password: c.password };
-      const r: unknown = await chrome.tabs.sendMessage(m.tabId, msg, { frameId: target.frameId, documentId: target.documentId });
-      if (!(typeof r === "object" && r !== null && (r as { filled?: unknown }).filled === true)) throw new ClientError("not_found");
+      await fillSaved(m.tabId, target, m.id);
       return {};
     }
     case "fill-new": {
       const target = fillTarget(tab(m.tabId));
       if (!target) throw new ClientError("not_found");
-      const msg: WorkerMessage = { t: "fill", auto: false, mode: "new", password: m.password };
-      const r: unknown = await chrome.tabs.sendMessage(m.tabId, msg, { frameId: target.frameId, documentId: target.documentId });
-      if (!(typeof r === "object" && r !== null && (r as { filled?: unknown }).filled === true)) throw new ClientError("not_found");
+      await sendFill(m.tabId, target, { t: "fill", auto: false, mode: "new", password: m.password });
       return {};
     }
     case "copy":

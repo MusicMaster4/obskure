@@ -13,3 +13,7 @@
 .import-delete small { display: block; font-size: var(--t-xs); color: var(--ash); }
 .import-done { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 .import-added { display: flex; align-items: center; gap: 8px; color: var(--good); font-size: var(--t-md); }
+.import-skipped { padding: 10px 14px 12px; border-radius: var(--r-md); background: var(--chamber); }
+.import-skipped-head { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); color: var(--warn); }
+.import-skipped-names { display: flex; flex-wrap: wrap; gap: 4px 6px; max-height: 92px; margin-top: 8px; overflow-y: auto; }
+.import-skipped-names > li { max-width: 100%; padding: 2px 8px; border-radius: 5px; background: var(--shelf); color: var(--bone); font-size: var(--t-xs); overflow-wrap: anywhere; }

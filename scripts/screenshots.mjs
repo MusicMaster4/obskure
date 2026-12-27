@@ -1,7 +1,10 @@
-// Regenerates docs/images: the banner, the app's browser preview (mock backend) and the popup preview.
+// Regenerates docs/images: the banner, the app's browser preview (mock backend), the popup preview
+// and the signup bar on a page (a throwaway extension build on the fake host).
 //   node scripts/screenshots.mjs [name ...]
 // Both Vite servers listen on free localhost ports and keep their caches in a temp folder,
-// so a running `tauri dev` and the shared extension/dist are left alone.
+// so a running `tauri dev` and the shared extension/dist are left alone. The page shots
+// register the test host key the extension end-to-end tests use, so not while they run.
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -16,6 +19,7 @@ export const OUT = join(ROOT, "docs", "images");
 const APP = { width: 1080, height: 720 };
 const POPUP = { width: 372, height: 520 };
 const BANNER = { width: 1280, height: 320 };
+const PAGE = { width: 1080, height: 560 };
 
 export const SHOTS = [
   { name: "banner", server: "app", path: "/__banner", size: BANNER },
@@ -26,7 +30,38 @@ export const SHOTS = [
   { name: "app-browser", server: "app", path: "/?phase=unlocked&screen=settings&section=browser", size: APP },
   { name: "popup-site", server: "popup", path: "/preview.html?state=site", size: POPUP },
   { name: "popup-locked", server: "popup", path: "/preview.html?state=locked", size: POPUP },
+  { name: "page-signup", server: "page", path: "/signup.html", size: PAGE },
 ];
+
+/** Served for the page shots; the extension sees it as https://forum.example. */
+const SIGNUP_HTML = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Create account</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f1ea; font: 16px/1.4 system-ui, sans-serif; color: #1d1b18; }
+      form { width: 340px; padding: 32px; display: grid; gap: 8px; background: #fff; border: 1px solid #ddd6c8; border-radius: 10px; }
+      h1 { margin: 0 0 12px; font-size: 24px; }
+      label { margin-top: 6px; font-size: 14px; color: #5c574e; }
+      input { padding: 10px 12px; font: inherit; border: 1px solid #c9c1b1; border-radius: 6px; }
+      button { margin-top: 16px; padding: 11px; font: inherit; color: #fff; background: #2f5d50; border: 0; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <form action="/welcome.html" method="post">
+      <h1>Create your account</h1>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" />
+      <label for="pw">Password</label>
+      <input id="pw" name="password" type="password" autocomplete="new-password" />
+      <label for="pw2">Confirm password</label>
+      <input id="pw2" name="password2" type="password" autocomplete="new-password" />
+      <button type="submit">Sign up</button>
+    </form>
+  </body>
+</html>
+`;
 
 const BANNER_MODULE = "\0obskure-banner";
 
@@ -122,6 +157,46 @@ async function capture(browser, base, shot) {
   }
 }
 
+/** Page shots: the extension, built into `cache`, in the test Chromium with the fake host. */
+async function capturePages(shots, cache) {
+  const support = await import("../extension/tests/e2e/support.mjs");
+  const build = join(cache, "extension");
+  const bun = process.platform === "win32" ? "bun.exe" : "bun";
+  const built = spawnSync(bun, ["scripts/build.mjs", `--out=${build}`], { cwd: join(ROOT, "extension"), stdio: "inherit" });
+  if (built.status !== 0) throw new Error("the extension build failed");
+  const hostDir = support.registerHost();
+  let b;
+  try {
+    const pages = Object.fromEntries(shots.map((s) => [s.path, SIGNUP_HTML]));
+    b = await support.launch({ extDir: build, config: { defaultEmail: "you@mail.example" }, extraPages: pages, scale: 2 });
+    // Chromium leaves the suggested key unassigned for an unpacked extension; assign it so the bar shows it.
+    const keys = await b.context.newPage();
+    await keys.goto("chrome://extensions/shortcuts");
+    await keys.evaluate(
+      (id) => new Promise((done) => chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "fill", keybinding: "Ctrl+Shift+L" }, done)),
+      support.EXT_ID,
+    );
+    await keys.close();
+    const files = [];
+    for (const shot of shots) {
+      const page = await b.context.newPage();
+      await page.setViewportSize(shot.size);
+      await page.goto(`https://forum.example${shot.path}`);
+      await support.signupBarOn(page);
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForTimeout(600);
+      const file = join(OUT, `${shot.name}.png`);
+      await page.screenshot({ path: file });
+      await page.close();
+      files.push(file);
+    }
+    return files;
+  } finally {
+    await b?.close();
+    support.unregisterHost(hostDir);
+  }
+}
+
 export function pickShots(names) {
   if (names.length === 0) return SHOTS;
   const unknown = names.filter((n) => !SHOTS.some((s) => s.name === n));
@@ -138,15 +213,18 @@ export async function main(names) {
   const servers = {};
   let browser;
   try {
-    const needs = new Set(shots.map((s) => s.server));
+    const served = shots.filter((s) => s.server !== "page");
+    const needs = new Set(served.map((s) => s.server));
     const [app, popup, chrome] = await Promise.all([
       needs.has("app") ? startApp(join(cache, "app")) : null,
       needs.has("popup") ? startPopup(join(cache, "popup")) : null,
-      chromium.launch(),
+      served.length ? chromium.launch() : null,
     ]);
     Object.assign(servers, { app, popup });
     browser = chrome;
-    const files = await Promise.all(shots.map((s) => capture(browser, servers[s.server].url, s)));
+    const files = await Promise.all(served.map((s) => capture(browser, servers[s.server].url, s)));
+    const pages = shots.filter((s) => s.server === "page");
+    if (pages.length) files.push(...(await capturePages(pages, cache)));
     for (const f of files) console.log(`wrote ${f}`);
   } finally {
     await browser?.close();

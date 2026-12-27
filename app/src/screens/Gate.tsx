@@ -15,6 +15,8 @@ interface GateProps {
 
 type Busy = "idle" | "password" | "code";
 
+const GUARD_NOTE = "Locked: a browser asked for many logins at once.";
+
 /** The lock screen and the code step, around one moon. */
 export function Gate({ state, opening }: GateProps) {
   const [recovering, setRecovering] = useState(false);
@@ -22,11 +24,14 @@ export function Gate({ state, opening }: GateProps) {
   const [shake, setShake] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastPhase, setLastPhase] = useState(state.phase);
+  // The first form is simply there: the window was just built for it. Later ones step in.
+  const [moved, setMoved] = useState(false);
   const leaving = useRef(false);
   const { height } = useWindowSize();
 
   if (state.phase !== lastPhase) {
     setLastPhase(state.phase);
+    setMoved(true);
     if (lastPhase === "code" && state.phase === "locked" && !leaving.current && !notice) setNotice("The code step timed out. Enter your password again.");
     leaving.current = false;
   }
@@ -46,6 +51,7 @@ export function Gate({ state, opening }: GateProps) {
         {state.phase === "code" || opening ? (
           <CodeForm
             key="code"
+            entering={moved}
             opening={opening}
             onBusy={(b) => setBusy(b ? "code" : "idle")}
             onWrong={() => setShake((s) => s + 1)}
@@ -61,8 +67,10 @@ export function Gate({ state, opening }: GateProps) {
         ) : (
           <PasswordForm
             key="password"
+            entering={moved}
             retryAt={state.retryAt}
             notice={notice}
+            guarded={state.lockedByGuard}
             onBusy={(b) => {
               setBusy(b ? "password" : "idle");
               if (b) setNotice(null);
@@ -77,14 +85,17 @@ export function Gate({ state, opening }: GateProps) {
 }
 
 interface PasswordFormProps {
+  entering: boolean;
   retryAt: number | null;
   notice: string | null;
+  /** The app locked itself because a browser asked for many logins. */
+  guarded: boolean;
   onBusy: (busy: boolean) => void;
   onWrong: () => void;
   onRecover: () => void;
 }
 
-function PasswordForm({ retryAt, notice, onBusy, onWrong, onRecover }: PasswordFormProps) {
+function PasswordForm({ entering, retryAt, notice, guarded, onBusy, onWrong, onRecover }: PasswordFormProps) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -114,10 +125,11 @@ function PasswordForm({ retryAt, notice, onBusy, onWrong, onRecover }: PasswordF
     }
   };
 
-  const message = throttled ? `Too many tries. Try again in ${countdown(until - now)}.` : error ? errorText(error) : notice;
+  const message = throttled ? `Too many tries. Try again in ${countdown(until - now)}.` : error ? errorText(error) : (notice ?? (guarded ? GUARD_NOTE : null));
+  const tone = error || throttled ? "gate-note gate-note-bad" : !notice && guarded ? "gate-note gate-note-warn" : "gate-note";
 
   return (
-    <form className="gate-form" onSubmit={submit}>
+    <form className={entering ? "gate-form is-entering" : "gate-form"} onSubmit={submit}>
       <Field
         ref={input}
         type="password"
@@ -138,7 +150,7 @@ function PasswordForm({ retryAt, notice, onBusy, onWrong, onRecover }: PasswordF
           </button>
         }
       />
-      <p className={error || throttled ? "gate-note gate-note-bad" : "gate-note"} role="status" aria-live="polite">
+      <p className={tone} role="status" aria-live="polite">
         {message ?? ""}
       </p>
       <button type="button" className="link gate-link" onClick={onRecover}>
@@ -149,6 +161,7 @@ function PasswordForm({ retryAt, notice, onBusy, onWrong, onRecover }: PasswordF
 }
 
 interface CodeFormProps {
+  entering: boolean;
   opening: boolean;
   onBusy: (busy: boolean) => void;
   onWrong: () => void;
@@ -156,7 +169,7 @@ interface CodeFormProps {
   onReset: (notice: string) => void;
 }
 
-function CodeForm({ opening, onBusy, onWrong, onBack, onReset }: CodeFormProps) {
+function CodeForm({ entering, opening, onBusy, onWrong, onBack, onReset }: CodeFormProps) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -179,7 +192,7 @@ function CodeForm({ opening, onBusy, onWrong, onBack, onReset }: CodeFormProps) 
   };
 
   return (
-    <div className="gate-form">
+    <div className={entering ? "gate-form is-entering" : "gate-form"}>
       <Resolve as="h1" className="gate-title" text="Authenticator code" />
       <CodeInput value={code} onChange={(v) => (setCode(v), setError(null))} onComplete={submit} disabled={busy || opening} error={!!error} autoFocus />
       <p className="gate-note gate-note-bad" role="status" aria-live="polite">

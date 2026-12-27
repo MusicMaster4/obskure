@@ -198,7 +198,6 @@ impl Session {
                 Ok(())
             }
             Err(rejected) => {
-                let back_to_password = rejected.retry.is_none();
                 match rejected.retry {
                     Some(pending) => g.stage = Stage::Code(pending),
                     None => {
@@ -207,16 +206,20 @@ impl Session {
                     }
                 }
                 drop(g);
-                if back_to_password {
-                    self.emit(Effects::STATE);
-                }
+                // Back to the password, or a wrong code that may have started a wait.
+                self.emit(Effects::STATE);
                 Err(rejected.error.into())
             }
         }
     }
 
     pub fn confirm_code(&self, code: &str) -> ApiResult<()> {
-        self.with_vault(|v, _| v.confirm_code(code).map_err(Into::into))?;
+        let result = self.with_vault(|v, _| v.confirm_code(code).map_err(Into::into));
+        if result.is_err() {
+            // A wrong code may have started a wait.
+            self.emit(Effects::STATE);
+        }
+        result?;
         self.grant_code();
         Ok(())
     }
@@ -294,9 +297,13 @@ impl Session {
         result
     }
 
-    pub fn reset_authenticator_begin(&self, password: &str) -> ApiResult<EnrollmentView> {
-        let result =
-            self.with_vault_out(|v| EnrollmentView::of(v.reset_authenticator_begin(password)?));
+    pub fn reset_authenticator_begin(
+        &self,
+        password: &str,
+        code: &str,
+    ) -> ApiResult<EnrollmentView> {
+        let result = self
+            .with_vault_out(|v| EnrollmentView::of(v.reset_authenticator_begin(password, code)?));
         self.emit(Effects::STATE);
         result
     }

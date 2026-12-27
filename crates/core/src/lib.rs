@@ -152,6 +152,7 @@ mod base32;
 mod clock;
 mod crypto;
 mod device;
+mod email;
 mod env;
 mod error;
 mod format;
@@ -164,6 +165,7 @@ mod keys;
 mod memlock;
 mod pairing;
 mod payload;
+mod recent;
 mod recovery;
 mod sealed;
 mod settings;
@@ -186,6 +188,7 @@ pub use items::{HistoryEntry, ItemInput, ItemKind, ItemSummary, Patch};
 pub use kdf::KdfParams;
 pub use keys::{DeviceSecret, PairingKey};
 pub use pairing::PairingSummary;
+pub use recent::GeneratedEntry;
 pub use recovery::{RecoveryGroups, RecoveryKey, RecoveryKeyView};
 pub use settings::{CodePolicy, Settings, SettingsPatch, VaultSettings};
 pub use strength::{strength, Strength, MASTER_MIN_SCORE};
@@ -193,9 +196,9 @@ pub use totp::{Algorithm, Enrollment, Otp, Totp};
 pub use update::{verify_installer, verify_manifest, Channel, Installer, Manifest, Version};
 pub use urlmatch::{match_url, UrlMatch};
 pub use vault::{
-    CheckAction, CheckResult, CopyField, Fill, ImportPlan, ImportPreview, LockedVault,
-    PendingVault, Rejected, Restore, RevealField, SearchHit, Setup, SetupConfirmed, SiteLogin,
-    Vault,
+    CheckAction, CheckResult, CopyField, Emails, Fill, ImportPlan, ImportPreview, LockedVault,
+    PendingVault, Rejected, Restore, RevealField, SavedLogin, SearchHit, Setup, SetupConfirmed,
+    SiteLogin, Undo, Vault,
 };
 
 #[cfg(any(test, feature = "test-support"))]

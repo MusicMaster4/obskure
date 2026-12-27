@@ -120,3 +120,35 @@ describe("reconnect", () => {
     expect(t.connects.length).toBe(1);
   });
 });
+
+describe("after the owner quits the app", () => {
+  const quitEnd = { answered: true, offline: false, missing: false, quit: true };
+
+  test("nothing but a click connects, and the click starts over", () => {
+    const t = setup();
+    t.r.demand(false);
+    t.drop();
+    t.r.linkEnded(quitEnd);
+    expect(t.r.state).toEqual({ attempt: 0, retryAt: 0, auto: false, quit: true });
+    expect(t.scheduled.at(-1)).toBeNull();
+    t.advance(DELAYS.at(-1)! * 2);
+    t.r.demand(false);
+    t.r.fire();
+    expect(t.connects.length).toBe(1);
+    t.r.demand(true);
+    expect(t.connects.length).toBe(2);
+    expect(t.r.state.quit).toBeUndefined();
+  });
+
+  test("a link that ends while quit stays quit, and a woken worker does not connect", () => {
+    const t = setup();
+    t.r.linkEnded(quitEnd);
+    t.r.linkEnded({ answered: false, offline: false, missing: false });
+    expect(t.r.state.quit).toBe(true);
+    const woken = setup();
+    woken.r.restore({ attempt: 2, retryAt: 0, auto: true, quit: true });
+    woken.r.demand(false);
+    expect(woken.connects.length).toBe(0);
+    expect(t.persisted.at(-1)?.quit).toBe(true);
+  });
+});

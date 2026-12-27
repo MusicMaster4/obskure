@@ -6,7 +6,7 @@
 //! Commands: `{"cmd":"hello"}`, `{"cmd":"pair"}`, `{"cmd":"open"}`, `{"cmd":"quit"}`,
 //! `{"cmd":"request","request":{"op":"match","url":"https://example.com/"}}`.
 //! Events: `{"event":"unpaired"}`, `{"event":"code","code":"123456"}`, `{"event":"reply",
-//! "i":0,"ok":true,"reply":{...}}` and so on, `{"event":"closed"}` last.
+//! "i":0,"ok":true,"reply":{...}}`, `{"event":"quit"}` and so on, `{"event":"closed"}` last.
 //!
 //! Replies are printed whole, passwords included: this is a test tool and never ships.
 
@@ -79,6 +79,7 @@ mod run {
             }
             ClientEvent::Push(push) => json!({"event": "push", "push": push}),
             ClientEvent::Offline => json!({"event": "offline"}),
+            ClientEvent::Quit => json!({"event": "quit"}),
         }
     }
 

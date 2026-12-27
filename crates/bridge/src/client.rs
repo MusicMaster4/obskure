@@ -55,6 +55,8 @@ pub enum ClientEvent {
     Push(Push),
     /// From the host: the app could not be reached.
     Offline,
+    /// The owner quit the app. Do not start it again until they click something of ours.
+    Quit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -218,6 +220,7 @@ impl Client {
         let event = |e| Ok(vec![ClientOutput::Event(e)]);
         match (mem::replace(&mut self.state, State::Closed), frame) {
             (_, AppFrame::Offline) => event(ClientEvent::Offline),
+            (_, AppFrame::Quit) => event(ClientEvent::Quit),
             // In session a lock arrives as a push. Before it, even right after the proof,
             // the app answers `locked` instead.
             (State::Session { .. }, AppFrame::Locked { .. }) => Err(ClientError::Unexpected),

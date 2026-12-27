@@ -55,6 +55,8 @@ export interface LinkEnd {
   answered: boolean;
   offline: boolean;
   missing: boolean;
+  /** The owner quit the app. */
+  quit?: boolean;
 }
 
 export interface ClientOptions {
@@ -108,6 +110,7 @@ interface Active {
   pairing: Pairing | null;
   answered: boolean;
   offline: boolean;
+  quit: boolean;
   /** The app refused pairing; it closes the link next. */
   denied: boolean;
   closed: boolean;
@@ -164,6 +167,7 @@ export class Client {
       pairing: null,
       answered: false,
       offline: false,
+      quit: false,
       denied: false,
       closed: false,
       queue: Promise.resolve(),
@@ -297,6 +301,12 @@ export class Client {
     if (!isObj(f) || typeof f.t !== "string") throw new Error("bad frame");
     if (f.t === "offline") {
       a.offline = true;
+      this.drop(a, undefined, true);
+      return;
+    }
+    // In any phase, session included: the app is going away and must not be started again by us.
+    if (f.t === "quit") {
+      a.quit = true;
       this.drop(a, undefined, true);
       return;
     }
@@ -550,6 +560,6 @@ export class Client {
     }
     const missing = !a.answered && !a.offline && reason !== undefined && MISSING.some((r) => r.test(reason));
     this.set({ state: missing ? "missing" : "offline", code: null });
-    this.o.onLinkEnd({ answered: a.answered, offline: a.offline, missing });
+    this.o.onLinkEnd({ answered: a.answered, offline: a.offline, missing, ...(a.quit ? { quit: true } : {}) });
   }
 }

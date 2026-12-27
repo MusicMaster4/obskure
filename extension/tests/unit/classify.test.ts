@@ -250,3 +250,68 @@ describe("card words", () => {
     expect(r.kind).toBe("username");
   });
 });
+
+/** A group as scan.ts describes it, with what the form says about itself. */
+const form = (fields: FieldInfo[], o: Partial<GroupInfo> = {}): GroupInfo => ({ fields, text: `${o.own ?? ""} ${o.page ?? ""}`, main: true, ...o });
+
+describe("how sure a signup is", () => {
+  test("GitHub: a signup heading and a new-password field", () => {
+    const r = classify(
+      form([f({ type: "email", hints: "email user[email] Email*" }), pw({ autocomplete: "new-password" }), f({ hints: "login user[login] Username*" })], {
+        own: "Sign up to GitHub Continue",
+        page: "Join GitHub /signup",
+        links: "Sign in",
+      }),
+    );
+    expect(r.kind).toBe("signup");
+    expect(r.sure).toBe(true);
+    expect(r.emails).toEqual([0]);
+  });
+
+  test("a confirmation and a terms box add up; a new-password field alone does not", () => {
+    expect(classify(form([f({ type: "email" }), pw(), pw({ hints: "Confirm password" })], { own: "Create account" })).sure).toBe(true);
+    expect(classify(form([f({ type: "email" }), pw({ autocomplete: "new-password" })], { own: "Continue", checks: "I agree to the Terms of Service", page: "Register" })).sure).toBe(true);
+    const lone = classify(form([f({ type: "email" }), pw({ autocomplete: "new-password" })], { own: "Continue" }));
+    expect(lone.kind).toBe("signup");
+    expect(lone.sure).toBe(false);
+  });
+
+  test("anything login-like, a footer, a checkout or a profile form vetoes it", () => {
+    const fields = [f({ type: "email" }), pw({ autocomplete: "new-password" }), pw({ autocomplete: "new-password", hints: "confirm" })];
+    expect(classify(form(fields, { own: "Create account", links: "Forgot password?" })).sure).toBe(false);
+    expect(classify(form(fields, { own: "Create account", checks: "Remember me" })).sure).toBe(false);
+    expect(classify(form(fields, { own: "Create account", aside: true })).sure).toBe(false);
+    const shipping = [f({ autocomplete: "address-line1" }), f({ autocomplete: "postal-code" }), ...fields];
+    expect(classify(form(shipping, { own: "Create account" })).sure).toBe(false);
+  });
+
+  test("a login form that marks its password new-password is still a login", () => {
+    const r = classify(form([f({ type: "email" }), pw({ autocomplete: "new-password" })], { own: "Welcome back Sign in" }));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["username", "current"]);
+    const forgot = classify(form([f({ type: "email" }), pw({ autocomplete: "new-password" })], { own: "Continue", links: "Forgot password?" }));
+    expect(forgot.kind).toBe("login");
+  });
+
+  test("a confirmation of the address comes after the address itself", () => {
+    const r = classify(form([f({ type: "email", hints: "Confirm email" }), f({ type: "email", hints: "Email" }), pw(), pw({ hints: "Confirm password" })], { own: "Register" }));
+    expect(r.emails).toEqual([1, 0]);
+  });
+});
+
+describe("a signup that asks for an address first", () => {
+  test("Spotify: the address alone, under a signup heading", () => {
+    const r = classify(form([f({ type: "email", autocomplete: "username", hints: "username Email address" })], { own: "Sign up to start listening Next", page: "Sign up - Spotify" }));
+    expect(r.kind).toBe("signup");
+    expect(r.sure).toBe(true);
+    expect(r.roles).toEqual(["username"]);
+  });
+
+  test("a box beside the article, a newsletter, a login page, a footer: not a signup", () => {
+    const email = [f({ type: "email", hints: "email" })];
+    expect(classify(form(email, { own: "Join 20,000 readers Sign up", main: false })).kind).not.toBe("signup");
+    expect(classify(form(email, { own: "Newsletter Subscribe" })).kind).toBeNull();
+    expect(classify(form(email, { own: "Sign up Continue", page: "Log in to Orbit" })).kind).not.toBe("signup");
+    expect(classify(form(email, { own: "Get updates Join", aside: true })).kind).toBeNull();
+  });
+});

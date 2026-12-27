@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in - Orbit</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div id="app"></div>
+<script>
+  // A single-page app's login. ?mode= decides how the submit goes:
+  // ok (a dashboard replaces the form), error (a message under the form),
+  // again (the form is drawn again, empty), once (wrong the first time, then ok).
+  const mode = new URLSearchParams(location.search).get("mode") ?? "ok";
+  const app = document.getElementById("app");
+  let tries = 0;
+  function form() {
+    app.innerHTML = '<form id="f" class="card"><h1>Sign in</h1>' +
+      '<label for="u">Email</label><input id="u" name="email" autocomplete="username">' +
+      '<label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password">' +
+      '<div id="err" role="alert" style="color:#b00020;font-size:13px;margin-top:8px"></div>' +
+      '<button type="submit">Sign in</button></form>';
+    document.getElementById("f").addEventListener("submit", (e) => { e.preventDefault(); setTimeout(answer, 150); });
+  }
+  function answer() {
+    tries += 1;
+    if (mode === "error" || (mode === "once" && tries === 1)) {
+      document.getElementById("err").textContent = "Incorrect email or password.";
+      return;
+    }
+    if (mode === "again") {
+      app.innerHTML = "";
+      setTimeout(form, 60);
+      return;
+    }
+    app.innerHTML = '<div class="card"><h1 id="done">Welcome back</h1><button id="switch" type="button">Use another account</button></div>';
+    document.getElementById("switch").onclick = form;
+  }
+  form();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 // quarter of a second, so the tests wait that long before clicking a moon.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { barOn, humanClick, ITEMS, launch, moonsOn, openMenuAt, pick, sleep, valueOf, waitValue } from "./support.mjs";
+import { humanClick, ITEMS, launch, moonsOn, openMenuAt, pick, savedOn, sleep, valueOf, waitValue } from "./support.mjs";
 
 const { github } = ITEMS;
 const SITE = "https://login.example/sites";
@@ -42,14 +42,14 @@ test("Google: email, password and code steps in one page", async () => {
   await page.close();
 });
 
-test("Google: a new login typed in two steps is offered for saving with the email from the first", async () => {
+test("Google: a new login typed in two steps is saved with the email from the first", async () => {
   const page = await open("google.html");
   await page.fill("#identifierId", "new@mail.example");
   await page.click("#next1");
   await page.fill("#passwd", "Typed-Pass-91");
   await page.click("#next2");
-  const bar = await barOn(page);
-  assert.match(bar.text, /Save login\?.*new@mail\.example/);
+  const bar = await savedOn(page);
+  assert.match(bar.text, /Saved new@mail\.example/);
   await page.close();
 });
 
@@ -67,7 +67,7 @@ test("Microsoft: email, then password in the same form, then a code page", async
   await page.close();
 });
 
-test("Amazon: \"Sign in or create account\", then the password on the next page, and a save offer after", async () => {
+test("Amazon: \"Sign in or create account\", then the password on the next page, then saved", async () => {
   const page = await open("amazon.html");
   await sleep(1200);
   assert.deepEqual(await moonsOn(page, ["#twotabsearchtextbox", "#ap_email"]), ["#ap_email"], "the email step has a moon, the search box none");
@@ -75,10 +75,10 @@ test("Amazon: \"Sign in or create account\", then the password on the next page,
   await Promise.all([page.waitForURL("**/amazon-pass.html**"), page.click("#continue-input")]);
   await page.fill("#ap_password", "Typed-Amz-77");
   await Promise.all([page.waitForURL("**/amazon-home.html"), page.click("#signInSubmit")]);
-  const bar = await barOn(page);
-  assert.match(bar.text, /Save login\?.*shopper@mail\.example/);
-  const save = await b.requests("save").length;
-  assert.equal(save, 0, "nothing saved without a click");
+  const bar = await savedOn(page);
+  assert.match(bar.text, /Saved shopper@mail\.example/);
+  const saves = b.requests("save").filter((r) => r.username === "shopper@mail.example");
+  assert.deepEqual(saves.map((r) => [r.username, r.url, r.auto]), [["shopper@mail.example", `${SITE}/amazon-pass.html`, true]]);
 
   await page.goto(`${SITE}/amazon.html`);
   await pick(page, "#ap_email", "jubarte");

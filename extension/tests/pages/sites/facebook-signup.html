@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Facebook – log in or sign up</title><link rel="stylesheet" href="/style.css">
+<style> #reg_box[hidden] { display: none; } .row2 { display: flex; gap: 8px; } .row2 input { flex: 1; } .terms { font-size: 11px; color: #777; } </style></head>
+<body>
+<div class="card">
+  <h1>facebook</h1>
+  <form id="login_form" action="/sites/facebook-signup.html" method="post">
+    <input type="text" name="email" id="email" placeholder="Email address or phone number" autofocus>
+    <input type="password" name="pass" id="pass" placeholder="Password">
+    <button type="submit" name="login">Log in</button>
+    <a href="/recover">Forgotten password?</a>
+  </form>
+  <button id="open-reg" type="button" role="button">Create new account</button>
+</div>
+<dialog id="reg_box">
+  <form id="reg" method="post" action="/sites/facebook-welcome.html">
+    <h2>Sign Up</h2>
+    <div>It's quick and easy.</div>
+    <div class="row2">
+      <input type="text" name="firstname" id="first" aria-label="First name" placeholder="First name" autocomplete="given-name">
+      <input type="text" name="lastname" id="last" aria-label="Surname" placeholder="Surname" autocomplete="family-name">
+    </div>
+    <input type="text" name="reg_email__" id="reg_email" aria-label="Mobile number or email address" placeholder="Mobile number or email address" autocomplete="off">
+    <input type="text" name="reg_email_confirmation__" id="reg_email_confirm" aria-label="Re-enter email address" placeholder="Re-enter email address" hidden>
+    <input type="password" name="reg_passwd__" id="reg_pass" aria-label="New password" placeholder="New password" autocomplete="new-password">
+    <p class="terms">By clicking Sign Up, you agree to our Terms, Privacy Policy and Cookies Policy.</p>
+    <button type="submit" name="websubmit" id="websubmit">Sign Up</button>
+  </form>
+</dialog>
+<script>
+  document.getElementById("open-reg").addEventListener("click", () => document.getElementById("reg_box").showModal());
+  // The confirmation field appears once something like an email is typed.
+  document.getElementById("reg_email").addEventListener("input", (e) => {
+    document.getElementById("reg_email_confirm").hidden = !e.target.value.includes("@");
+  });
+</script>
+</body>
+</html>

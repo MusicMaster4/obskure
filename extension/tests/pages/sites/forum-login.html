@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Moonlight Forum - Log in</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form id="login" action="/sites/forum-login.html?failed=1" method="post">
+  <h2>Log in</h2>
+  <p id="error" class="hint" style="color:#b00020" hidden>Invalid username or password.</p>
+  <label for="l-user">Username</label>
+  <input id="l-user" name="username" autocomplete="username">
+  <label for="l-pass">Password</label>
+  <input id="l-pass" name="pw" type="password" autocomplete="current-password">
+  <button type="submit" name="login">Log in</button>
+  <a href="/sites/forum-register.html">Register</a>
+</form>
+<script>
+  // A server that sends the same page back, with a message, after a wrong password.
+  if (new URLSearchParams(location.search).has("failed")) document.getElementById("error").hidden = false;
+</script>
+</body>
+</html>

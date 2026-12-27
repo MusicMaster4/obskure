@@ -4,6 +4,7 @@ use crate::error::{Error, Result};
 use crate::format::{pad, padded_len};
 use crate::items::{Entry, HistorySealed, ItemKind};
 use crate::pairing::Pairing;
+use crate::recent::{Recent, MAX_HOST};
 use crate::recovery::RecoveryKey;
 use crate::sealed::{Field, Sealed, Session};
 use crate::settings::{CodePolicy, VaultSettings};
@@ -29,6 +30,8 @@ pub(crate) struct Contents {
     pub recovery: Sealed,
     pub pairings: Vec<Pairing>,
     pub settings: VaultSettings,
+    /// Newest first.
+    pub generated: Vec<Recent>,
     pub created_at: u64,
     pub updated_at: u64,
 }
@@ -52,6 +55,7 @@ impl Contents {
             recovery: session.seal(Field::Recovery, "", recovery.text().as_bytes())?,
             pairings: Vec::new(),
             settings: VaultSettings::default(),
+            generated: Vec::new(),
             created_at: now,
             updated_at: now,
         })
@@ -92,6 +96,7 @@ impl<'de> Deserialize<'de> for Secret {
     }
 }
 
+// Fields added after the first release carry `serde(default)`, so older vaults open.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PayloadIn {
@@ -100,6 +105,8 @@ struct PayloadIn {
     recovery_key: Secret,
     pairings: Vec<PairingIn>,
     settings: SettingsRecord,
+    #[serde(default)]
+    generated: Vec<GeneratedIn>,
     created_at: u64,
     updated_at: u64,
 }
@@ -120,6 +127,8 @@ struct ItemIn {
     updated_at: u64,
     password_updated_at: Option<u64>,
     deleted_at: Option<u64>,
+    #[serde(default)]
+    auto_saved_at: Option<u64>,
     history: Vec<HistoryIn>,
 }
 
@@ -147,22 +156,42 @@ struct PairingIn {
     last_seen: Option<u64>,
 }
 
-#[derive(Clone, Copy, Serialize, Deserialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GeneratedIn {
+    id: String,
+    host: String,
+    password: Secret,
+    created_at: u64,
+}
+
+fn on() -> bool {
+    true
+}
+
+/// `autofill` has no default: older vaults keep what they stored.
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SettingsRecord {
     auto_lock_minutes: u32,
     code_for_secrets: CodePolicy,
     clipboard_seconds: u32,
     autofill: bool,
+    #[serde(default = "on")]
+    auto_save: bool,
+    #[serde(default)]
+    default_email: String,
 }
 
-impl From<VaultSettings> for SettingsRecord {
-    fn from(s: VaultSettings) -> Self {
+impl From<&VaultSettings> for SettingsRecord {
+    fn from(s: &VaultSettings) -> Self {
         SettingsRecord {
             auto_lock_minutes: s.auto_lock_minutes,
             code_for_secrets: s.code_for_secrets,
             clipboard_seconds: s.clipboard_seconds,
             autofill: s.autofill,
+            auto_save: s.auto_save,
+            default_email: s.default_email.clone(),
         }
     }
 }
@@ -174,6 +203,8 @@ impl From<SettingsRecord> for VaultSettings {
             code_for_secrets: s.code_for_secrets,
             clipboard_seconds: s.clipboard_seconds,
             autofill: s.autofill,
+            auto_save: s.auto_save,
+            default_email: s.default_email,
         }
         .clamped()
     }
@@ -204,6 +235,7 @@ pub(crate) fn load(plaintext: &[u8], session: &Session) -> Result<Contents> {
         e.favorite = it.favorite;
         e.updated_at = it.updated_at;
         e.deleted_at = it.deleted_at;
+        e.auto_saved_at = it.auto_saved_at;
         if let Some(pw) = non_empty(it.password) {
             e.password = Some(session.seal(Field::Password, &e.id, pw.0.as_bytes())?);
             e.strength = Some(strength::score(&pw.0));
@@ -248,6 +280,21 @@ pub(crate) fn load(plaintext: &[u8], session: &Session) -> Result<Contents> {
             last_seen: pr.last_seen,
         });
     }
+    let mut generated_ids = HashSet::new();
+    let mut generated = Vec::with_capacity(p.generated.len());
+    for g in p.generated {
+        valid_id(&g.id, &mut generated_ids)?;
+        if g.password.0.is_empty() || g.host.len() > MAX_HOST {
+            return Err(Error::Corrupt);
+        }
+        generated.push(Recent {
+            password: session.seal(Field::Generated, &g.id, g.password.0.as_bytes())?,
+            fingerprint: session.fingerprint(g.password.0.as_bytes()),
+            id: g.id,
+            host: g.host,
+            created_at: g.created_at,
+        });
+    }
     let mut contents = Contents::new(
         session,
         &authenticator,
@@ -258,6 +305,7 @@ pub(crate) fn load(plaintext: &[u8], session: &Session) -> Result<Contents> {
     contents.items = items;
     contents.pairings = pairings;
     contents.settings = p.settings.into();
+    contents.generated = generated;
     contents.updated_at = p.updated_at;
     Ok(contents)
 }
@@ -299,6 +347,7 @@ struct PayloadOut<'a> {
     recovery_key: Open<'a>,
     pairings: Vec<PairingOut<'a>>,
     settings: SettingsRecord,
+    generated: Vec<GeneratedOut<'a>>,
     created_at: u64,
     updated_at: u64,
 }
@@ -318,6 +367,7 @@ struct ItemOut<'a> {
     updated_at: u64,
     password_updated_at: Option<u64>,
     deleted_at: Option<u64>,
+    auto_saved_at: Option<u64>,
     history: Vec<HistoryOut<'a>>,
 }
 
@@ -331,6 +381,14 @@ struct HistoryOut<'a> {
 struct TotpOut<'a> {
     secret: Open<'a>,
     last_step: u64,
+}
+
+#[derive(Serialize)]
+struct GeneratedOut<'a> {
+    id: &'a str,
+    host: &'a str,
+    password: Open<'a>,
+    created_at: u64,
 }
 
 #[derive(Serialize)]
@@ -369,6 +427,7 @@ fn view<'a>(c: &'a Contents, session: &'a Session) -> PayloadOut<'a> {
                 updated_at: e.updated_at,
                 password_updated_at: e.password_updated_at,
                 deleted_at: e.deleted_at,
+                auto_saved_at: e.auto_saved_at,
                 history: e
                     .history
                     .iter()
@@ -395,7 +454,17 @@ fn view<'a>(c: &'a Contents, session: &'a Session) -> PayloadOut<'a> {
                 last_seen: p.last_seen,
             })
             .collect(),
-        settings: c.settings.into(),
+        settings: (&c.settings).into(),
+        generated: c
+            .generated
+            .iter()
+            .map(|g| GeneratedOut {
+                id: &g.id,
+                host: &g.host,
+                password: text(Field::Generated, &g.id, &g.password),
+                created_at: g.created_at,
+            })
+            .collect(),
         created_at: c.created_at,
         updated_at: c.updated_at,
     }
@@ -459,6 +528,14 @@ mod tests {
             created_at: 5,
             last_seen: Some(6),
         });
+        c.items[0].auto_saved_at = Some(4);
+        c.generated.push(Recent {
+            id: "g1".into(),
+            host: "site.com".into(),
+            password: session.seal(Field::Generated, "g1", b"Gen3rated!").unwrap(),
+            fingerprint: session.fingerprint(b"Gen3rated!"),
+            created_at: 9,
+        });
         c
     }
 
@@ -475,7 +552,11 @@ mod tests {
         ));
         assert!(text.contains(r#""totp":{"secret":""#));
         assert!(text.contains(r#""pairings":[{"id":"p1","name":"Chrome","key":"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=","created_at":5,"last_seen":6}]"#));
-        assert!(text.contains(r#""settings":{"auto_lock_minutes":10,"code_for_secrets":"five_minutes","clipboard_seconds":30,"autofill":false}"#));
+        assert!(text.contains(r#""settings":{"auto_lock_minutes":10,"code_for_secrets":"five_minutes","clipboard_seconds":30,"autofill":true,"auto_save":true,"default_email":""}"#));
+        assert!(text.contains(
+            r#""generated":[{"id":"g1","host":"site.com","password":"Gen3rated!","created_at":9}]"#
+        ));
+        assert!(text.contains(r#""deleted_at":null,"auto_saved_at":4,"history""#));
 
         let other = Session::new().unwrap();
         let back = load(&bytes, &other).unwrap();
@@ -486,6 +567,29 @@ mod tests {
             back.recovery_key(&other).unwrap().bytes(),
             c.recovery_key(&s).unwrap().bytes()
         );
+    }
+
+    #[test]
+    fn fields_added_later_have_defaults() {
+        let s = Session::new().unwrap();
+        let good = String::from_utf8(dump(&sample(&s), &s).unwrap().to_vec()).unwrap();
+        let older = good
+            .replacen(r#","auto_saved_at":4"#, "", 1)
+            .replacen(r#","auto_save":true,"default_email":"""#, "", 1)
+            .replacen(
+                r#","generated":[{"id":"g1","host":"site.com","password":"Gen3rated!","created_at":9}]"#,
+                "",
+                1,
+            );
+        assert!(!older.contains("auto_sav") && !older.contains("generated"));
+        let c = load(older.as_bytes(), &s).unwrap();
+        assert_eq!(c.items[0].auto_saved_at, None);
+        assert!(c.settings.auto_save);
+        assert_eq!(c.settings.default_email, "");
+        assert!(c.settings.autofill, "kept as stored");
+        assert!(c.generated.is_empty());
+        let off = older.replacen(r#""autofill":true"#, r#""autofill":false"#, 1);
+        assert!(!load(off.as_bytes(), &s).unwrap().settings.autofill);
     }
 
     #[test]
@@ -506,6 +610,10 @@ mod tests {
             good.replacen(r#""recovery_key":""#, r#""recovery_key":"U"#, 1),
             good.replacen(r#""secret":""#, r#""secret":"!"#, 1),
             good.replacen(r#""last_step":7"#, r#""last_step":-1"#, 1),
+            good.replacen(r#""id":"g1""#, r#""id":"""#, 1),
+            good.replacen(r#""password":"Gen3rated!""#, r#""password":"""#, 1),
+            good.replacen(r#""auto_save":true"#, r#""auto_save":1"#, 1),
+            good.replacen(r#""created_at":9}"#, r#""created_at":9,"x":1}"#, 1),
             format!("{} x", good.trim_end()),
             "{}".to_string(),
         ] {

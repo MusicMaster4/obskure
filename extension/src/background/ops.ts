@@ -47,6 +47,13 @@ export interface CheckReply {
   action: "none" | "save" | "update";
   id?: string;
   title: string;
+  /** Save without asking. An older app never says so. */
+  auto: boolean;
+}
+
+export interface EmailsReply {
+  default: string | null;
+  emails: string[];
 }
 
 export interface Ops {
@@ -55,8 +62,10 @@ export interface Ops {
   fill: { in: { id: string; url: string }; out: Credentials };
   otp: { in: { id: string; url: string }; out: { code: string; remaining: number } };
   check: { in: { url: string; username: string; password: string }; out: CheckReply };
-  save: { in: { url: string; title: string; username: string; password: string; id?: string }; out: { id: string } };
-  generate: { in: { length?: number; symbols?: boolean }; out: { password: string } };
+  save: { in: { url: string; title: string; username: string; password: string; id?: string; auto?: boolean }; out: { id: string } };
+  undo: { in: { id: string }; out: Obj };
+  generate: { in: { length?: number; symbols?: boolean; url?: string }; out: { password: string } };
+  emails: { in: { url: string }; out: EmailsReply };
   search: { in: { q: string }; out: { items: SearchItem[] } };
   copy: { in: { id: string; field: "username" | "password" | "otp" }; out: { seconds: number } };
   open: { in: { id?: string }; out: Obj };
@@ -73,6 +82,9 @@ const matchItem = (v: unknown): v is MatchItem =>
 
 const searchItem = (v: unknown): v is SearchItem =>
   isObj(v) && isId(v.id) && isStr(v.title, TEXT) && isStr(v.username, TEXT) && isStr(v.host, 253) && isBool(v.otp);
+
+/** Something@something, as Settings accepts it. */
+export const isEmail = (v: unknown): v is string => isStr(v, 254, 3) && /^[^\s@]+@[^\s@]+$/.test(v);
 
 const list = <T>(v: unknown, item: (x: unknown) => x is T, max: number): v is T[] =>
   Array.isArray(v) && v.length <= max && v.every(item);
@@ -103,7 +115,8 @@ export function parseReply<K extends Op>(op: K, r: Obj): Ops[K]["out"] {
       if (r.action !== "none" && r.action !== "save" && r.action !== "update") fail();
       if (!isStr(r.title ?? "", TEXT)) fail();
       if (r.action === "update" && !isId(r.id)) fail();
-      const out: CheckReply = { action: r.action as CheckReply["action"], title: (r.title as string | undefined) ?? "" };
+      if (r.auto !== undefined && !isBool(r.auto)) fail();
+      const out: CheckReply = { action: r.action as CheckReply["action"], title: (r.title as string | undefined) ?? "", auto: r.auto === true };
       if (isId(r.id)) out.id = r.id;
       return out as Ops[K]["out"];
     }
@@ -113,6 +126,12 @@ export function parseReply<K extends Op>(op: K, r: Obj): Ops[K]["out"] {
     case "generate":
       if (!isStr(r.password, 1024, 1)) fail();
       return { password: r.password } as Ops[K]["out"];
+    case "emails": {
+      if (r.default !== null && !isEmail(r.default)) fail();
+      if (!list(r.emails, isEmail, 4)) fail();
+      const emails = (r.emails as string[]).filter((e, i, all) => e !== r.default && all.indexOf(e) === i);
+      return { default: r.default, emails } as Ops[K]["out"];
+    }
     case "search":
       if (!list(r.items, searchItem, 50)) fail();
       return { items: (r.items as SearchItem[]).map(({ id, title, username, host, otp }) => ({ id, title, username, host, otp })) } as Ops[K]["out"];
@@ -121,6 +140,7 @@ export function parseReply<K extends Op>(op: K, r: Obj): Ops[K]["out"] {
       return { seconds: r.seconds } as Ops[K]["out"];
     case "open":
     case "lock":
+    case "undo":
       return {} as Ops[K]["out"];
   }
   return fail() as never;

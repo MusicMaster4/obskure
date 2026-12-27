@@ -5,7 +5,8 @@ import { errorText } from "../lib/errors";
 import { ago } from "../lib/format";
 import { useEscape, useEvent } from "../lib/hooks";
 import { BrowserSetup } from "../parts/BrowserSetup";
-import type { Patch } from "./Settings";
+import { DefaultEmail } from "./DefaultEmail";
+import { useSettingError, type Patch } from "./Settings";
 import { SettingGroup, SettingRow } from "./Row";
 
 export function BrowserSection({ settings, patch }: { settings: Settings; patch: Patch }) {
@@ -19,13 +20,25 @@ export function BrowserSection({ settings, patch }: { settings: Settings; patch:
   }, []);
 
   const fail = (e: unknown) => toast.show({ text: errorText(e), tone: "bad" });
+  const failed = useSettingError();
   const browsers = status?.browsers ?? [];
 
   return (
     <>
-      <SettingGroup title="Filling">
+      <SettingGroup title="On websites">
+        <SettingRow title="Save logins automatically" hint="After you sign in or sign up. Undo appears on the page.">
+          <Toggle checked={settings.autoSave} onChange={(v) => void patch({ autoSave: v }).catch(failed)} label="Save logins automatically" />
+        </SettingRow>
         <SettingRow title="Fill when a page opens" hint="Only on the exact address, and only when one login matches. Never submits.">
-          <Toggle checked={settings.autofill} onChange={(v) => void patch({ autofill: v }).catch(fail)} label="Fill when a page opens" />
+          <Toggle checked={settings.autofill} onChange={(v) => void patch({ autofill: v }).catch(failed)} label="Fill when a page opens" />
+        </SettingRow>
+        <DefaultEmail value={settings.defaultEmail} patch={patch} />
+        <SettingRow title="Shortcut" hint="Fill a login or sign up. Change it in Chrome.">
+          <span className="srow-keys">
+            <kbd>Ctrl</kbd>
+            <kbd>Shift</kbd>
+            <kbd>L</kbd>
+          </span>
         </SettingRow>
       </SettingGroup>
 

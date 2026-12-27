@@ -53,11 +53,42 @@ export async function setReloadedFor(version: string): Promise<void> {
 export async function loadRetry(): Promise<RetryState | null> {
   const v = (await chrome.storage.session.get(RETRY))[RETRY];
   if (!isObj(v) || !isInt(v.attempt, 0, 1000) || !isInt(v.retryAt, 0, Number.MAX_SAFE_INTEGER) || typeof v.auto !== "boolean") return null;
-  return { attempt: v.attempt, retryAt: v.retryAt, auto: v.auto };
+  return { attempt: v.attempt, retryAt: v.retryAt, auto: v.auto, ...(v.quit === true ? { quit: true } : {}) };
 }
 
 export function saveRetry(s: RetryState): void {
   chrome.storage.session.set({ [RETRY]: s }).catch(() => undefined);
+}
+
+const SIGNUP = "signup";
+const SITES_MAX = 500;
+
+/** The default email bar per site. Session storage: forgotten when the browser restarts. */
+export interface SignupState {
+  /** Sites where the owner closed it. */
+  closed: string[];
+  /** When it was last shown, per site. */
+  shown: Record<string, number[]>;
+}
+
+export async function loadSignupState(): Promise<SignupState> {
+  const v: unknown = (await chrome.storage.session.get(SIGNUP).catch(() => ({}) as Record<string, unknown>))[SIGNUP];
+  const out: SignupState = { closed: [], shown: {} };
+  if (!isObj(v)) return out;
+  if (Array.isArray(v.closed)) out.closed = v.closed.filter((x): x is string => isStr(x, 253, 1)).slice(-SITES_MAX);
+  if (isObj(v.shown)) {
+    for (const [site, times] of Object.entries(v.shown).slice(-SITES_MAX)) {
+      if (isStr(site, 253, 1) && Array.isArray(times)) out.shown[site] = times.filter((x): x is number => isInt(x, 0, Number.MAX_SAFE_INTEGER)).slice(-10);
+    }
+  }
+  return out;
+}
+
+export function saveSignupState(s: SignupState): void {
+  const sites = Object.keys(s.shown);
+  for (const site of sites.slice(0, Math.max(0, sites.length - SITES_MAX))) delete s.shown[site];
+  s.closed = s.closed.slice(-SITES_MAX);
+  chrome.storage.session.set({ [SIGNUP]: s }).catch(() => undefined);
 }
 
 export interface TopFrame {

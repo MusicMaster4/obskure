@@ -7,14 +7,14 @@ use obskure_core::{
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex as StdMutex;
 
-const PASSWORD: &str = "correct horse battery staple velvet";
+pub(super) const PASSWORD: &str = "correct horse battery staple velvet";
 const START: u64 = 1_800_000_000_000;
 
 #[derive(Default)]
-struct Recorder(StdMutex<Vec<String>>);
+pub(super) struct Recorder(StdMutex<Vec<String>>);
 
 impl Recorder {
-    fn take(&self) -> Vec<String> {
+    pub(super) fn take(&self) -> Vec<String> {
         std::mem::take(&mut *self.0.lock().unwrap())
     }
 }
@@ -37,13 +37,13 @@ impl Sink for Recorder {
     }
 }
 
-struct Rig {
-    session: Session,
-    clock: Arc<ManualClock>,
+pub(super) struct Rig {
+    pub(super) session: Session,
+    pub(super) clock: Arc<ManualClock>,
     idle: Arc<AtomicU64>,
-    board: Arc<FakeBoard>,
-    events: Arc<Recorder>,
-    dir: PathBuf,
+    pub(super) board: Arc<FakeBoard>,
+    pub(super) events: Arc<Recorder>,
+    pub(super) dir: PathBuf,
 }
 
 impl Drop for Rig {
@@ -99,12 +99,12 @@ fn rig_on(dir: PathBuf, clock: Arc<ManualClock>, device: Arc<MemoryDevice>) -> R
     }
 }
 
-fn rig(name: &str) -> Rig {
+pub(super) fn rig(name: &str) -> Rig {
     rig_at(scratch(name), Arc::new(ManualClock::new(START)))
 }
 
 /// A vault set up and open. Returns the TOTP secret and the recovery key.
-fn onboard(r: &Rig) -> (Totp, String) {
+pub(super) fn onboard(r: &Rig) -> (Totp, String) {
     let view = r.session.setup_begin(PASSWORD).unwrap();
     let totp = Totp::parse(view.secret()).unwrap();
     let key = r
@@ -119,17 +119,17 @@ fn onboard(r: &Rig) -> (Totp, String) {
 }
 
 /// The next unused authenticator code.
-fn next_code(r: &Rig, totp: &Totp) -> String {
+pub(super) fn next_code(r: &Rig, totp: &Totp) -> String {
     r.clock.advance(30_000);
     totp.code(r.clock.now_ms())
 }
 
-fn unlock(r: &Rig, totp: &Totp) {
+pub(super) fn unlock(r: &Rig, totp: &Totp) {
     r.session.unlock(PASSWORD).unwrap();
     r.session.verify_code(&next_code(r, totp)).unwrap();
 }
 
-fn code(e: ApiError) -> Code {
+pub(super) fn code(e: ApiError) -> Code {
     e.code()
 }
 

@@ -10,7 +10,8 @@
 }
 .gate-moon { margin-top: 8px; }
 .gate-form-slot { display: flex; justify-content: center; width: 100%; min-height: 156px; }
-.gate-form { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 340px; animation: screen-in var(--slow) var(--ease); }
+.gate-form { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 340px; }
+.gate-form.is-entering { animation: screen-in var(--slow) var(--ease); }
 .gate-field { width: 100%; }
 .gate-field .ob-field-box { min-height: 48px; padding-left: 4px; border-radius: 12px; }
 .gate-field .ob-field-note { display: none; }
@@ -30,4 +31,5 @@
 .gate-title { margin: -6px 0 18px; font: 400 var(--t-xl)/1.1 var(--display); color: var(--bone); }
 .gate-note { min-height: 20px; margin: 12px 0 6px; font-size: var(--t-sm); color: var(--ash); text-align: center; font-variant-numeric: tabular-nums; }
 .gate-note-bad { color: var(--bad); }
+.gate-note-warn { color: var(--warn); }
 .gate-link:disabled { opacity: 0.4; }

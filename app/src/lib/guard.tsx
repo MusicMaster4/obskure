@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import { CodePrompt } from "../parts/CodePrompt";
 import { Cancelled, isCode } from "./errors";
 
-type Guard = <T>(action: () => Promise<T>) => Promise<T>;
+/** `why` is the line in the prompt, for actions that are not about a secret. */
+type Guard = <T>(action: () => Promise<T>, why?: string) => Promise<T>;
 
 const Context = createContext<Guard | null>(null);
 
@@ -12,10 +13,10 @@ const Context = createContext<Guard | null>(null);
  * Several actions waiting at the same time share one prompt.
  */
 export function GuardProvider({ children }: { children: ReactNode }) {
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
   const waiting = useRef<{ promise: Promise<void>; resolve: () => void; reject: (e: unknown) => void } | null>(null);
 
-  const ask = useCallback(() => {
+  const ask = useCallback((why: string) => {
     if (!waiting.current) {
       let resolve!: () => void;
       let reject!: (e: unknown) => void;
@@ -24,7 +25,7 @@ export function GuardProvider({ children }: { children: ReactNode }) {
         reject = rej;
       });
       waiting.current = { promise, resolve, reject };
-      setAsking(true);
+      setAsking(why);
     }
     return waiting.current.promise;
   }, []);
@@ -32,19 +33,19 @@ export function GuardProvider({ children }: { children: ReactNode }) {
   const settle = useCallback((ok: boolean) => {
     const w = waiting.current;
     waiting.current = null;
-    setAsking(false);
+    setAsking(null);
     if (ok) w?.resolve();
     else w?.reject(new Cancelled());
   }, []);
 
   const guard = useCallback<Guard>(
-    async (action) => {
+    async (action, why = "Needed again for this secret.") => {
       for (let attempt = 0; ; attempt += 1) {
         try {
           return await action();
         } catch (e) {
           if (!isCode(e, "code_required") || attempt >= 2) throw e;
-          await ask();
+          await ask(why);
         }
       }
     },
@@ -55,7 +56,7 @@ export function GuardProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider value={value}>
       {children}
-      {asking && <CodePrompt onDone={() => settle(true)} onCancel={() => settle(false)} />}
+      {asking !== null && <CodePrompt why={asking} onDone={() => settle(true)} onCancel={() => settle(false)} />}
     </Context.Provider>
   );
 }

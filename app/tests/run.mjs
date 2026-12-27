@@ -369,7 +369,7 @@ test("generator copies and follows its options", async (page, open) => {
   await page.waitForFunction(() => /^[A-Za-z0-9]{20}$/.test((document.querySelector(".gen-value")?.textContent ?? "").trim()));
   await page.getByRole("radio", { name: "Words" }).click();
   await page.waitForFunction(() => (document.querySelector(".gen-value")?.textContent ?? "").split("-").length === 5);
-  await page.getByRole("button", { name: "Copy" }).click();
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
   await seen(page.getByRole("button", { name: "Copied" }), "copied state");
   expect((await out.textContent()).length > 10, "a value is shown");
 });
@@ -409,6 +409,344 @@ test("pairing request over the vault", async (page, open) => {
   await gone(dialog, "closes after Allow");
 });
 
+
+// First paint. Every lock builds a new window, so its first frame must already be right.
+
+/** Records what the page holds the first time #root gets content, before anything is painted. */
+async function watchFirstPaint(page) {
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      const root = document.getElementById("root");
+      if (!root?.firstChild) return;
+      observer.disconnect();
+      const input = document.querySelector("input[aria-label='Master password']");
+      const form = document.querySelector(".gate-form");
+      const moon = document.querySelector("canvas.gate-moon");
+      const pixels = moon ? moon.getContext("2d").getImageData(0, 0, moon.width, moon.height).data : [];
+      window.__first = {
+        gate: !!document.querySelector(".gate"),
+        welcome: !!document.querySelector(".welcome"),
+        focused: !!input && document.activeElement === input,
+        animation: form ? getComputedStyle(form).animationName : null,
+        moon: Array.prototype.some.call(pixels, (v, i) => i % 4 === 3 && v > 0),
+        fonts: document.fonts.check('14px "Instrument Sans"') && document.fonts.check('14px "Redaction"'),
+        text: root.innerText,
+      };
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+
+test("first paint: the lock screen is whole, still and focused", async (page, open) => {
+  await watchFirstPaint(page);
+  await open("phase=locked&latency=0");
+  const first = await page.evaluate(() => window.__first);
+  expect(first?.gate, "the first content is the lock screen, not an empty stage");
+  expect(first.focused, "the password field has focus in the first frame");
+  expect(first.animation === "none", `no entrance animation, got ${first.animation}`);
+  expect(first.moon, "the moon is painted in the first frame");
+  expect(first.fonts, "fonts are in before the first frame");
+  await page.keyboard.type("correct horse");
+  expect((await page.getByLabel("Master password").inputValue()) === "correct horse", "typing right away lands in the field");
+  await page.keyboard.press("Enter");
+  await seen(page.locator(".gate-form.is-entering"), "the code step still steps in");
+});
+
+test("first paint: onboarding and a guard lock show at once", async (page, open) => {
+  await watchFirstPaint(page);
+  await open("phase=onboarding&latency=0");
+  let first = await page.evaluate(() => window.__first);
+  expect(first?.welcome && !first.gate, "onboarding starts on its own screen, never the lock screen");
+  await open("phase=locked&guard=1&latency=0");
+  first = await page.evaluate(() => window.__first);
+  expect(first?.text.includes("Locked: a browser asked for many logins at once."), "the reason is there in the first frame");
+});
+
+test("locked by the guard: says why until the vault opens", async (page, open) => {
+  await open("phase=locked&guard=1&latency=0");
+  const note = page.getByText("Locked: a browser asked for many logins at once.");
+  await seen(note, "reason on the lock screen");
+  const pw = page.getByLabel("Master password");
+  await pw.fill("wrong one");
+  await pw.press("Enter");
+  await seen(page.getByText(/Wrong password\./), "a wrong password still says so");
+  await pw.fill("right one");
+  await pw.press("Enter");
+  await page.getByLabel("Authenticator code").fill("123456");
+  await seen(page.getByRole("listbox"), "vault open");
+  await page.keyboard.press("Control+L");
+  await seen(page.getByLabel("Master password"), "locked by hand");
+  expect((await note.count()) === 0, "a lock by hand does not blame the browser");
+  await open("phase=locked&latency=0");
+  expect((await note.count()) === 0, "no reason on an ordinary lock");
+});
+
+test("save failure: quiet notice until a save works, never on the lock screen", async (page, open) => {
+  await open("phase=locked&savefail=1&latency=0");
+  const notice = page.getByText("Changes can't be saved: disk full or file locked");
+  expect((await notice.count()) === 0, "not on the lock screen");
+  await open("phase=unlocked&item=github&savefail=1&latency=0");
+  await seen(notice, "notice in the title bar");
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Save" }).click();
+  await seen(toast(page, "Saved GitHub"), "saved");
+  await gone(notice, "gone once a save worked");
+});
+
+// Settings
+
+test("default email: saved on Enter and on leaving, wrong ones explained in place", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=browser&latency=0");
+  const email = page.getByLabel("Default email");
+  await seen(page.getByText("Offered when you create an account."), "the one line");
+  expect((await email.getAttribute("placeholder")) === "you@example.com", "placeholder");
+
+  await email.fill("maren@");
+  await email.press("Tab");
+  await seen(page.getByText("Use the full address, like you@example.com."), "missing domain explained");
+  expect((await email.getAttribute("aria-invalid")) === "true", "field marked invalid");
+  await email.fill("maren okafor@mail.com");
+  await email.press("Enter");
+  await seen(page.getByText("No spaces in an email address."), "spaces explained");
+  await email.fill("a@b@c");
+  await email.press("Enter");
+  await seen(page.getByText("Use the full address, like you@example.com."), "two @ explained");
+  await email.fill(`${"a".repeat(250)}@x.io`);
+  await email.press("Enter");
+  await seen(page.getByText("Too long: 254 characters at most."), "length explained");
+  await email.press("Escape");
+  expect((await email.inputValue()) === "", "Esc puts the saved value back");
+
+  await email.fill("  me@okafor.studio ");
+  await email.press("Enter");
+  await seen(page.getByText("Saved."), "saved on Enter");
+  expect((await email.inputValue()) === "me@okafor.studio", "spaces around are trimmed");
+  expect(await email.evaluate((el) => el === document.activeElement), "Enter keeps the focus");
+
+  await email.fill("maren@okafor.studio");
+  await page.getByRole("heading", { name: "Settings" }).click();
+  await seen(page.getByText("Saved."), "saved on leaving the field");
+  await page.getByRole("button", { name: "Security" }).click();
+  await page.getByRole("button", { name: "Browser" }).click();
+  expect((await page.getByLabel("Default email").inputValue()) === "maren@okafor.studio", "kept after a section change");
+
+  await page.getByLabel("Default email").fill("");
+  await page.getByLabel("Default email").press("Enter");
+  await seen(page.getByText("Removed."), "cleared");
+});
+
+test("settings: automatic saving, filling and the shortcut", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=browser&latency=0");
+  const auto = page.getByRole("switch", { name: "Save logins automatically" });
+  expect((await auto.getAttribute("aria-checked")) === "true", "on by default");
+  expect((await page.getByRole("switch", { name: "Fill when a page opens" }).getAttribute("aria-checked")) === "true", "filling on by default");
+  await auto.click();
+  await page.getByRole("button", { name: "Security" }).click();
+  await page.getByRole("button", { name: "Browser" }).click();
+  expect((await page.getByRole("switch", { name: "Save logins automatically" }).getAttribute("aria-checked")) === "false", "off stays off");
+  const keys = await page.locator(".srow-keys kbd").allTextContents();
+  expect(keys.join(" ") === "Ctrl Shift L", `shortcut shown, got ${keys.join(" ")}`);
+});
+
+test("asking for the code less often needs a code; cancel keeps the old choice", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=security&code=always&latency=0");
+  const every = page.getByRole("radio", { name: "Every time" });
+  const loose = page.getByRole("radio", { name: "Only to unlock" });
+  await loose.click();
+  const dialog = page.getByRole("dialog", { name: "Authenticator code" });
+  await seen(dialog, "code prompt");
+  await seen(dialog.getByText("Needed to change this setting."), "says why");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await gone(dialog, "closed");
+  expect((await every.getAttribute("aria-checked")) === "true", "still every time after cancel");
+  expect((await page.locator('.ob-toast[data-tone="bad"]').count()) === 0, "cancel is not an error");
+
+  await loose.click();
+  await dialog.getByLabel("Authenticator code").fill("000000");
+  await seen(dialog.getByText("Wrong code."), "wrong code");
+  await dialog.getByLabel("Authenticator code").fill("123456");
+  await gone(dialog, "accepted");
+  await page.waitForFunction(() => document.querySelector("[role='radio'][aria-checked='true']")?.textContent === "Only to unlock");
+  await page.getByRole("button", { name: "Browser" }).click();
+  await page.getByRole("button", { name: "Security" }).click();
+  expect((await page.getByRole("radio", { name: "Only to unlock" }).getAttribute("aria-checked")) === "true", "saved");
+
+  await page.getByRole("radio", { name: "Every time" }).click();
+  await page.waitForTimeout(150);
+  expect((await dialog.count()) === 0, "stricter needs no code");
+});
+
+test("replacing the authenticator needs the password and a current code", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=security&latency=0");
+  await page.locator(".srow", { hasText: "Authenticator" }).getByRole("button", { name: "Replace" }).click();
+  const form = page.locator(".sform");
+  await seen(form.getByText("Lost the phone? Lock and use the recovery key."), "the way without the phone");
+  const go = form.getByRole("button", { name: "Continue" });
+  await form.getByLabel("Master password").fill("my long passphrase");
+  expect(await go.isDisabled(), "a password alone is not enough");
+  await form.getByLabel("Authenticator code").fill("000000");
+  await go.click();
+  await seen(form.getByText("Wrong code."), "a wrong code is refused");
+  await form.getByLabel("Master password").fill("wrong pass");
+  await form.getByLabel("Authenticator code").fill("123456");
+  await go.click();
+  await seen(form.getByText("Wrong password."), "a wrong password is refused");
+  await form.getByLabel("Master password").fill("my long passphrase");
+  await form.getByLabel("Authenticator code").fill("123456");
+  await go.click();
+  await seen(form.getByRole("img", { name: /QR code/ }), "new authenticator to scan");
+  await form.getByLabel("Code from the app").fill("123456");
+  await seen(toast(page, "Authenticator replaced"), "replaced");
+});
+
+// Generator
+
+test("recent passwords: listed, obscured, behind the code, copied and cleared", async (page, open) => {
+  await open("phase=unlocked&screen=generator&code=always&latency=0");
+  const recent = page.getByRole("region", { name: "Recent" });
+  await seen(recent, "recent list");
+  expect((await recent.getByRole("listitem").count()) === 4, "four recent passwords");
+  await seen(recent.getByText("Made here"), "one made in the app");
+  await seen(recent.getByText("linear.app"), "one made for a site");
+  expect((await recent.locator(".ob-obscured[data-state='shown']").count()) === 0, "all obscured");
+
+  await recent.getByRole("button", { name: "Show password for linear.app" }).click();
+  const dialog = page.getByRole("dialog", { name: "Authenticator code" });
+  await seen(dialog.getByText("Needed again for this secret."), "reveal asks for the code");
+  await dialog.getByLabel("Authenticator code").fill("123456");
+  await seen(recent.locator(".ob-obscured[data-state='shown']"), "revealed after the code");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await gone(recent.locator(".ob-obscured[data-state='shown']"), "hidden on blur");
+
+  await recent.getByRole("button", { name: "Copy password for kagi.com" }).click();
+  await seen(dialog, "copy asks for the code too");
+  await dialog.getByLabel("Authenticator code").fill("123456");
+  await seen(toast(page, "Password copied"), "copied");
+
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".recent-row").length === 5);
+  expect((await recent.getByRole("listitem").first().textContent()).includes("Made here"), "a copy here is kept on top");
+
+  await recent.getByRole("button", { name: "Clear" }).click();
+  await seen(recent.getByText("Clear all 5? Saved logins stay."), "asks first");
+  await page.keyboard.press("Enter");
+  await gone(recent.getByText("Clear all 5?"), "a stray Enter keeps them");
+  expect((await recent.getByRole("listitem").count()) === 5, "all five still there");
+  await recent.getByRole("button", { name: "Clear" }).click();
+  await page.keyboard.press("Escape");
+  await gone(recent.getByText("Clear all 5?"), "Esc keeps them");
+  await seen(page.getByRole("heading", { name: "Generator" }), "and stays on the generator");
+  await recent.getByRole("button", { name: "Clear" }).click();
+  await recent.getByRole("group").getByRole("button", { name: "Clear" }).click();
+  await gone(recent, "the list is gone once empty");
+});
+
+test("recent passwords: absent when there are none", async (page, open) => {
+  await open("phase=unlocked&screen=generator&recent=0&latency=0");
+  await page.waitForFunction(() => (document.querySelector(".gen-value")?.textContent ?? "").trim().length === 20);
+  await page.waitForTimeout(200);
+  expect((await page.getByText("Recent").count()) === 0, "no heading, no empty state");
+});
+
+// New login
+
+test("new login: a strong password waits in the field once a username is typed", async (page, open) => {
+  await open("phase=unlocked&code=unlock_only&latency=0");
+  await seen(page.getByRole("listbox"), "list");
+  await page.keyboard.press("Control+n");
+  await page.getByLabel("Title").fill("Kagi");
+  const pw = page.getByLabel("Password", { exact: true });
+  expect((await pw.inputValue()) === "", "empty before a username");
+  await page.getByLabel("Username").fill("maren@okafor.studio");
+  await seen(page.getByText("Suggested", { exact: true }), "marked as suggested");
+  const first = await pw.inputValue();
+  expect(first.length === 20, "twenty characters");
+  expect((await pw.getAttribute("type")) === "text", "shown, so it can be read before keeping it");
+  await page.getByRole("button", { name: "Generate" }).click();
+  await page.waitForFunction((v) => document.querySelector("#" + CSS.escape(v.id)).value !== v.value, { id: await pw.getAttribute("id"), value: first });
+  const kept = await pw.inputValue();
+  expect(kept.length === 20, "a new one, same strength");
+  await page.getByRole("button", { name: "Add login" }).click();
+  await seen(toast(page, "Saved Kagi"), "kept as it was");
+  await page.getByRole("button", { name: "Show password" }).first().click();
+  await seen(page.locator(".ob-obscured-text", { hasText: kept }), "the saved password is the suggested one");
+});
+
+test("new login: typing replaces the suggestion, and nothing is suggested over a typed one", async (page, open) => {
+  await open("phase=unlocked&latency=0");
+  await seen(page.getByRole("listbox"), "list");
+  await page.keyboard.press("Control+n");
+  const pw = page.getByLabel("Password", { exact: true });
+  await page.getByLabel("Username").fill("maren");
+  await page.waitForFunction(() => [...document.querySelectorAll(".editor input")].some((i) => i.value.length === 20));
+  await pw.click();
+  await page.keyboard.type("mine");
+  expect((await pw.inputValue()) === "mine", "typing replaced the whole suggestion");
+  expect((await page.getByText("Suggested", { exact: true }).count()) === 0, "no longer marked");
+  await pw.fill("");
+  await page.waitForTimeout(900);
+  expect((await pw.inputValue()) === "", "a cleared field is not filled again");
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+n");
+  await page.getByLabel("Password", { exact: true }).fill("typed-first");
+  await page.getByLabel("Username").fill("maren");
+  await page.waitForTimeout(900);
+  expect((await page.getByLabel("Password", { exact: true }).inputValue()) === "typed-first", "a typed password is never replaced");
+
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+n");
+  await page.getByRole("radio", { name: "Note" }).click();
+  await page.getByLabel("Title").fill("Locker");
+  await page.waitForTimeout(900);
+  expect((await page.locator(".editor input.ob-field-input").evaluateAll((els) => els.some((e) => e.value.length === 20))) === false, "notes get no password");
+});
+
+test("editing a login never suggests over the stored password", async (page, open) => {
+  await open("phase=unlocked&item=github&latency=0");
+  await page.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Username").fill("someone-else");
+  await page.waitForTimeout(900);
+  await seen(page.locator(".kept-text", { hasText: "Saved" }).first(), "stored password left alone");
+  expect((await page.getByText("Suggested", { exact: true }).count()) === 0, "nothing suggested");
+});
+
+// Import
+
+test("import: rows that can't be stored are named and the file is kept", async (page, open) => {
+  await open("phase=unlocked&screen=settings&section=backup&skipped=1&latency=0");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByRole("button", { name: "Choose CSV file" }).click();
+  await seen(page.getByText("3 rows can't be stored"), "how many");
+  for (const name of ["Row 12", "Sparkasse", "Row 31"]) await seen(page.locator(".import-skipped-names li", { hasText: name }), `${name} named`);
+  const del = page.getByRole("switch", { name: "Delete the file afterwards" });
+  expect((await del.getAttribute("aria-checked")) === "false", "deleting the file is not preselected");
+  await seen(page.getByText("Keep it to copy those rows by hand."), "says why");
+  await page.getByRole("button", { name: /^Import \d+ logins$/ }).click();
+  await seen(page.getByText(/^Added \d+ logins\.$/), "the rest imported");
+
+  await open("phase=unlocked&screen=settings&section=backup&latency=0");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await page.getByRole("button", { name: "Choose CSV file" }).click();
+  await seen(page.getByRole("switch", { name: "Delete the file afterwards" }), "preview");
+  expect((await page.getByRole("switch", { name: "Delete the file afterwards" }).getAttribute("aria-checked")) === "true", "preselected when everything fits");
+  expect((await page.locator(".import-skipped").count()) === 0, "no list when nothing is skipped");
+});
+
+// Marks
+
+test("a weak and reused login shows both", async (page, open) => {
+  await open("phase=unlocked&item=twitch&latency=0");
+  const row = page.locator(".drow", { hasText: "Password" });
+  await seen(row.locator(".drow-mark", { hasText: "Weak" }), "weak mark");
+  await seen(row.locator(".drow-mark", { hasText: "Reused" }), "reused mark");
+  await seen(page.getByRole("option", { name: /Twitch/ }).getByRole("img", { name: "Weak and reused password" }), "both in the list");
+  expect((await page.getByRole("option", { name: /Twitch/ }).locator(".row-mark").count()) === 2, "two marks");
+  await page.getByRole("option", { name: /Strava/ }).click();
+  expect((await page.locator(".drow-mark").allTextContents()).join() === "Weak", "weak alone stays alone");
+  await page.getByRole("option", { name: /Amazon/ }).click();
+  expect((await page.locator(".detail .ob-glyph-letter").textContent()) === "A", "Amazon falls back to its letter");
+});
+
 // Quality floor
 
 test("text contrast is at least 4.5:1", async (page, open) => {
@@ -426,10 +764,41 @@ test("text contrast is at least 4.5:1", async (page, open) => {
     "phase=unlocked&screen=settings&section=updates&update=available",
     "phase=unlocked&screen=deleted",
     "phase=unlocked&empty=1",
+    "phase=locked&guard=1",
+    "phase=unlocked&item=twitch&savefail=1",
+  ];
+  // States that need a click or two first.
+  const acted = [
+    ["phase=unlocked&screen=settings&section=browser", async () => {
+      await page.getByLabel("Default email").fill("maren@");
+      await page.getByLabel("Default email").press("Enter");
+    }],
+    ["phase=unlocked&screen=settings&section=browser", async () => {
+      await page.getByLabel("Default email").fill("maren@okafor.studio");
+      await page.getByLabel("Default email").press("Enter");
+    }],
+    ["phase=unlocked&screen=generator", async () => {
+      await page.getByRole("region", { name: "Recent" }).getByRole("button", { name: "Clear" }).click();
+    }],
+    ["phase=unlocked&screen=settings&section=backup&skipped=1", async () => {
+      await page.getByRole("button", { name: "Import", exact: true }).click();
+      await page.getByRole("button", { name: "Choose CSV file" }).click();
+    }],
+    ["phase=onboarding&step=import&skipped=1", async () => {
+      await page.getByRole("button", { name: "Choose CSV file" }).click();
+    }],
+    ["phase=unlocked&new=1", async () => {
+      await page.getByLabel("Username").fill("maren");
+      await page.getByText("Suggested", { exact: true }).waitFor();
+    }],
+    ["phase=unlocked&screen=settings&section=security", async () => {
+      await page.locator(".srow", { hasText: "Authenticator" }).getByRole("button", { name: "Replace" }).click();
+    }],
   ];
   const problems = [];
-  for (const q of screens) {
+  for (const [q, act] of [...screens.map((q) => [q, null]), ...acted]) {
     await open(`${q}&latency=0`);
+    if (act) await act();
     await page.waitForTimeout(500);
     for (const p of await checkContrast(page)) problems.push(`${q}: ${p}`);
   }
@@ -437,7 +806,14 @@ test("text contrast is at least 4.5:1", async (page, open) => {
 });
 
 test("every focusable control shows focus", async (page, open) => {
-  const screens = ["phase=locked", "phase=unlocked&item=github", "phase=unlocked&screen=settings", "phase=unlocked&screen=generator", "phase=onboarding&step=password"];
+  const screens = [
+    "phase=locked",
+    "phase=unlocked&item=github",
+    "phase=unlocked&screen=settings",
+    "phase=unlocked&screen=settings&section=browser",
+    "phase=unlocked&screen=generator",
+    "phase=onboarding&step=password",
+  ];
   const problems = [];
   for (const q of screens) {
     await open(`${q}&latency=0`);

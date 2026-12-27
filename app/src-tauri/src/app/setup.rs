@@ -2,9 +2,11 @@
 //! updater, the auto-lock loop, the window and the tray.
 
 use super::glue::{PipeUi, SessionSink, Ui, UpdateUi};
+use super::recycle::Recycler;
 use super::state::App;
 use super::tray::{self, TrayActions};
-use super::window;
+use super::window::{self, Spec};
+use super::Farewell;
 use crate::clipboard::Clipboard;
 use crate::config::AppSettings;
 use crate::desktop;
@@ -12,7 +14,7 @@ use crate::device::{Device, Plan};
 use crate::login::Login;
 use crate::paths::{Overrides, Paths};
 use crate::pipe::{Bridge, Extension, PipeOptions};
-use crate::session::{Kdf, Parts, Session};
+use crate::session::{Kdf, Parts, Phase, Session};
 use crate::system::{self, Watcher};
 use crate::updater::{Config, Updater};
 use obskure_core::{Env, SystemClock, Version};
@@ -76,6 +78,16 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
     let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
     let version = app.package_info().version.to_string();
     let ui = Ui(app.clone());
+    let recycler = Recycler::new(
+        app.clone(),
+        Spec {
+            data_dir: paths.webview.clone(),
+            capture_protected: release,
+            cdp_port: overrides.cdp_port,
+            offscreen: overrides.offscreen,
+        },
+    );
+    app.manage(recycler.clone());
     let settings = Arc::new(Mutex::new(AppSettings::load(&paths.settings)));
     let desktop: Arc<dyn desktop::Desktop> = desktop::choose(overrides.test_dir.as_deref()).into();
 
@@ -93,6 +105,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
     let sink = Arc::new(SessionSink {
         ui: ui.clone(),
         bridge: OnceLock::new(),
+        recycler: recycler.clone(),
     });
     let provider = device.clone();
     let session = Arc::new(Session::new(Parts {
@@ -105,13 +118,27 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         version: version.clone(),
         kdf: Kdf::Real,
     }));
+    {
+        let session = session.clone();
+        recycler.set_lock(move || {
+            // Work holding an open vault closes it when it returns, and reports the lock then.
+            let open = session.is_unlocked();
+            session.lock();
+            open
+        });
+    }
     // Opening or creating the TPM key can take seconds: do it before anyone asks.
     {
         let session = session.clone();
         thread::Builder::new()
             .name("obskure-device".into())
             .spawn(move || {
-                device.warm();
+                let late = device.warm();
+                // A lock screen drawn while the key would not open took the vault for
+                // another computer's. Locking again draws it anew.
+                if late && session.state().phase == Phase::Locked {
+                    session.lock();
+                }
                 session.refresh_device();
             })?;
     }
@@ -141,7 +168,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         Config::new(version.parse::<Version>()?, paths.updates.clone()),
         Box::new(UpdateUi {
             ui: ui.clone(),
-            quit: Box::new(move || super::quit(&quit_app)),
+            quit: Box::new(move || super::quit(&quit_app, Farewell::Restart)),
         }),
     ));
     let auto = settings.clone();
@@ -158,7 +185,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         &exe,
     );
 
-    let locker = session.clone();
+    let locker = recycler.clone();
     let watcher = Watcher::start(move |_| locker.lock()).ok();
     let ticker = session.clone();
     thread::Builder::new()
@@ -182,16 +209,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         _watcher: watcher,
     }));
 
-    window::create(
-        app,
-        window::Options {
-            data_dir: paths.webview,
-            background,
-            capture_protected: release,
-            cdp_port: overrides.cdp_port,
-            offscreen: overrides.offscreen,
-        },
-    )?;
+    recycler.start(background)?;
     if !overrides.offscreen {
         tray::create(app, Actions)?;
     }
@@ -206,13 +224,13 @@ impl TrayActions for Actions {
     }
 
     fn lock(&self, app: &AppHandle) {
-        if let Some(state) = app.try_state::<Arc<App>>() {
-            state.session.lock();
+        if let Some(recycler) = app.try_state::<Arc<Recycler>>() {
+            recycler.lock();
         }
     }
 
     fn quit(&self, app: &AppHandle) {
-        super::quit(app);
+        super::quit(app, Farewell::ForGood);
     }
 }
 

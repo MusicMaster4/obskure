@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Checkout – Shop</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form id="checkout" action="/sites/guest-checkout.html" method="post">
+  <h1>Checkout</h1>
+  <h2>Contact</h2>
+  <label for="co-email">Email</label><input id="co-email" name="email" type="email" autocomplete="email">
+  <h2>Shipping address</h2>
+  <label for="co-name">Full name</label><input id="co-name" name="name" autocomplete="name">
+  <label for="co-street">Address</label><input id="co-street" name="address1" autocomplete="address-line1">
+  <label for="co-city">City</label><input id="co-city" name="city" autocomplete="address-level2">
+  <label for="co-zip">Postal code</label><input id="co-zip" name="zip" autocomplete="postal-code">
+  <label><input type="checkbox" id="make-account" name="create_account"> Create an account for faster checkout</label>
+  <label for="co-pass">Create password</label><input id="co-pass" name="account_password" type="password" autocomplete="new-password">
+  <button type="submit">Continue to shipping</button>
+</form>
+</body>
+</html>

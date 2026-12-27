@@ -26,7 +26,16 @@ pub(crate) struct Fresh {
 
 impl Fresh {
     pub(crate) fn derive(password: &str, params: KdfParams) -> Result<Fresh> {
-        let salt = random_array()?;
+        Self::with_salt(password, random_array()?, params)
+    }
+
+    /// Same password, same salt: what a restore uses, so the backups it finds, which open
+    /// with that password already, are not taken for ones a key change left behind.
+    pub(crate) fn with_salt(
+        password: &str,
+        salt: [u8; SALT_LEN],
+        params: KdfParams,
+    ) -> Result<Fresh> {
         let pk = password_key(password, &salt, &params)?;
         Ok(Fresh { salt, params, pk })
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { drawMoon } from "./moon";
 import { cellPixels, easeInOut, resolveColor, useDevicePixelRatio, useReducedMotion } from "./motion";
 
@@ -43,7 +43,8 @@ export function Moon({
   const size = (cells * cellPixels(scale, dpr)) / dpr;
   const target = Math.min(1, Math.max(0, phase));
 
-  useEffect(() => {
+  // Before the browser paints, so a new window never shows an empty canvas first.
+  useLayoutEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;

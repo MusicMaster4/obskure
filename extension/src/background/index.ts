@@ -5,6 +5,7 @@
 import { parseContentMessage, type WorkerMessage } from "../shared/messages";
 import { client, demand, onAlarm, onPush, onStatus, restore } from "./app";
 import { initBadge, setCount, showState } from "./badge";
+import { onCommand } from "./command";
 import { broadcast, onPopupConnect, popupStatus } from "./popup";
 import { handleContent, refresh } from "./router";
 import { contentSender } from "./sender";
@@ -24,6 +25,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
 });
 
 chrome.runtime.onConnect.addListener(onPopupConnect);
+chrome.commands.onCommand.addListener((name, tab) => void onCommand(name, tab?.id));
 chrome.alarms.onAlarm.addListener((a) => onAlarm(a.name));
 
 chrome.tabs.onRemoved.addListener((tabId) => {

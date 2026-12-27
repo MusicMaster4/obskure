@@ -1,0 +1,2 @@
+.save-notice { display: inline-flex; align-items: center; gap: 7px; height: 26px; margin-right: 12px; color: var(--warn); font-size: var(--t-xs); font-weight: 500; white-space: nowrap; animation: fade-in var(--slow) var(--ease); }
+.save-notice > .ob-icon { pointer-events: none; }

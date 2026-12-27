@@ -159,6 +159,8 @@ pub enum CloseReason {
     Exhausted,
     /// No random bytes.
     Entropy,
+    /// The owner quit the app.
+    Quit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -389,6 +391,16 @@ impl Server {
             send(AppFrame::Paired { id }),
             Output::PairingClosed,
         ]
+    }
+
+    /// The owner is quitting the app: `{t:"quit"}` in any state, then close.
+    pub fn quit(&mut self) -> Vec<Output> {
+        if matches!(self.state, State::Closed) {
+            return Vec::new();
+        }
+        let mut out = vec![send(AppFrame::Quit)];
+        out.extend(self.close(CloseReason::Quit));
+        out
     }
 
     /// Expires a pairing request that outlived [`PAIRING_TTL_MS`].

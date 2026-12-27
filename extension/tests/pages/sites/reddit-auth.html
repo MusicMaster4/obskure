@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Reddit</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div id="app"></div>
+<script>
+  // One page that swaps a login for a signup and back, like many single-page apps.
+  const app = document.getElementById("app");
+  function login() {
+    app.innerHTML = '<form id="login" class="card" onsubmit="return false"><h1>Log In</h1>' +
+      '<label for="lu">Email or username</label><input id="lu" name="username" autocomplete="username">' +
+      '<label for="lp">Password</label><input id="lp" name="password" type="password" autocomplete="current-password">' +
+      '<a href="#">Forgot password?</a><button type="submit">Log In</button>' +
+      '<p>New to Reddit? <button id="to-signup" type="button">Sign Up</button></p></form>';
+    document.getElementById("to-signup").onclick = signup;
+  }
+  function signup() {
+    app.innerHTML = '<form id="signup" class="card" onsubmit="return false"><h1>Sign Up</h1>' +
+      '<label for="se">Email</label><input id="se" name="email" type="email" autocomplete="email">' +
+      '<button type="submit">Continue</button>' +
+      '<p>Already a redditor? <button id="to-login" type="button">Log In</button></p></form>';
+    document.getElementById("to-login").onclick = login;
+  }
+  location.hash === "#signup" ? signup() : login();
+</script>
+</body>
+</html>

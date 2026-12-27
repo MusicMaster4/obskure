@@ -6,8 +6,10 @@ import { isObj } from "../shared/check";
 import { isRatio, type ContentMessage, type FillReply, type MenuReply, type WorkerMessage } from "../shared/messages";
 import { pageAddress } from "../shared/url";
 import { client, demand } from "./app";
+import { generateFor } from "./generate";
 import { ClientError } from "./ops";
-import { answer, captured, rememberUsername, succeeded, topLoaded } from "./saves";
+import { answer, captured, failed, recentUsername, rememberUsername, succeeded, topLoaded } from "./saves";
+import { addresses, closeSignup, signupBar } from "./signup";
 import { framesMatches } from "./sites";
 import { saveTop } from "./store";
 import type { ContentSender } from "./sender";
@@ -31,6 +33,8 @@ async function zoomedFrame(tabId: number, frameId: number, dpr: number): Promise
 }
 
 const AUTOFILL_MAX = 3;
+/** The host tries 10 seconds to reach an app it starts. */
+const START_MS = 12_000;
 
 const errorOf = (e: unknown) => (e instanceof ClientError ? e.code : "invalid");
 
@@ -44,7 +48,7 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
     case "frame": {
       frame.fields = m.fields;
       frame.visible = m.visible;
-      frame.loginShown = m.loginShown;
+      frame.forms = m.forms;
       if (s.frameId === 0 && fresh) topLoaded(s.tabId, frame);
       if (m.fields) {
         await demand(false);
@@ -56,7 +60,9 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
       t.focus = s.frameId;
       return {};
     case "menu": {
-      await demand(false);
+      await demand(m.click);
+      // A click may have just started the app: answer once it says where it stands.
+      if (m.click) await client.settled(START_MS);
       const reply: MenuReply = { state: client.current.state, host: addr.host, items: [] };
       if (client.current.state !== "ready" || m.kind === "new") return reply;
       try {
@@ -95,12 +101,12 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
     }
     case "generate":
       try {
-        return { password: (await client.request("generate", {})).password };
+        return { password: await generateFor(addr.url, m.length, m.symbols) };
       } catch (e) {
         return { error: errorOf(e) };
       }
     case "captured":
-      captured(s.tabId, frame, m.kind, m.username, m.password);
+      captured(s.tabId, frame, m.kind, m.username, m.password, m.sure);
       return {};
     case "username":
       rememberUsername(s.tabId, addr, m.username);
@@ -108,8 +114,20 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
     case "success":
       succeeded(s.tabId, s.documentId);
       return {};
+    case "failed":
+      failed(s.tabId, s.documentId);
+      return {};
     case "bar":
       return answer(s.tabId, m.choice);
+    case "signup":
+      return signupBar(frame);
+    case "signup-close":
+      await closeSignup(frame);
+      return {};
+    case "emails":
+      return { addresses: await addresses(frame, m.login) };
+    case "flow":
+      return { address: recentUsername(s.tabId, addr) };
     case "open":
       await demand(true);
       client.openApp();

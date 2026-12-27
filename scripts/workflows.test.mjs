@@ -132,8 +132,10 @@ describe("checks", () => {
       expect(linux).toContain("bun test");
       expect(linux).toContain("cargo test --locked -p obskure-core");
       const windows = runs(workflow.jobs.windows).map((s) => s.run).join("\n");
-      expect(windows).toContain("cargo clippy --locked --workspace --all-targets -- -D warnings");
-      expect(windows).toContain("cargo test --locked --workspace");
+      // Without the feature, cargo silently leaves out the app's session and pipe tests.
+      const feature = "--features obskure/test-support";
+      expect(windows).toContain(`cargo clippy --locked --workspace --all-targets ${feature} -- -D warnings`);
+      expect(windows).toMatch(new RegExp(`cargo test --locked --workspace .*${feature}`));
       expect(windows).toContain("scripts/prepare.mjs");
     });
   }

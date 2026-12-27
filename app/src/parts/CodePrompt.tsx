@@ -5,11 +5,12 @@ import { errorText, isCode } from "../lib/errors";
 import { Dialog } from "./Dialog";
 
 interface CodePromptProps {
+  why: string;
   onDone: () => void;
   onCancel: () => void;
 }
 
-export function CodePrompt({ onDone, onCancel }: CodePromptProps) {
+export function CodePrompt({ why, onDone, onCancel }: CodePromptProps) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -30,7 +31,7 @@ export function CodePrompt({ onDone, onCancel }: CodePromptProps) {
 
   return (
     <Dialog title="Authenticator code" onClose={onCancel}>
-      <p className="dialog-text">Needed again for this secret.</p>
+      <p className="dialog-text">{why}</p>
       <CodeInput value={code} onChange={(v) => (setCode(v), setError(null))} onComplete={submit} disabled={busy} error={!!error} autoFocus />
       <p className="dialog-error" role="alert">
         {error ? errorText(error) : ""}

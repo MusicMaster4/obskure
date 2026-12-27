@@ -42,3 +42,12 @@
   .settings-nav { width: 176px; padding-left: 16px; }
   .settings-inner { padding-right: 24px; }
 }
+
+.srow-hint-bad { color: var(--bad); }
+.srow-hint-good { color: var(--good); }
+.srow-input { --ob-field: var(--chamber); width: 248px; }
+.srow-input .ob-field-box { min-height: 36px; }
+.srow-input .ob-field-input { height: 34px; padding: 0 11px; font-size: var(--t-sm); }
+.srow-input.is-invalid .ob-field-box { border-color: var(--bad); }
+.srow-keys { display: inline-flex; gap: 4px; }
+.srow-keys kbd { min-width: 22px; padding: 4px 6px; border-radius: 5px; background: var(--chamber); color: var(--ash); text-align: center; }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 
 import { ICO_SIZES, OUT, TRAY_SIZES, iconFiles, renderAppIcon, renderTrayIcon } from "./icons.mjs";
 
@@ -17,6 +18,22 @@ function icoEntries(buf) {
     return { size, body };
   });
 }
+
+/** A PNG with its pixel data unpacked: zlib builds compress the same pixels differently. */
+function unpacked(png) {
+  const chunks = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    const type = png.toString("latin1", at + 4, at + 8);
+    const data = png.subarray(at + 8, at + 8 + png.readUInt32BE(at));
+    chunks.push([type, (type === "IDAT" ? inflateSync(data) : data).toString("base64")]);
+  }
+  return chunks;
+}
+
+const content = (name, buf) =>
+  name.endsWith(".ico")
+    ? icoEntries(buf).map(({ size, body }) => [size, isPng(body) ? unpacked(body) : body.toString("base64")])
+    : unpacked(buf);
 
 describe("app icon", () => {
   test("icon.ico holds every size, each drawn on its own grid", () => {
@@ -76,7 +93,7 @@ describe("generated files", () => {
     for (const [name, bytes] of Object.entries(iconFiles())) {
       const file = path.join(OUT, name);
       expect(existsSync(file)).toBe(true);
-      expect(readFileSync(file).equals(bytes)).toBe(true);
+      expect(Bun.deepEquals(content(name, readFileSync(file)), content(name, bytes))).toBe(true);
     }
   });
 });

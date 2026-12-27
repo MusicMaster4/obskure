@@ -42,6 +42,7 @@ export function makeProfile() {
     root,
     dataDir,
     testDir,
+    tag,
     pipe: `\\\\.\\pipe\\obskure-e2e-${randomBytes(6).toString("hex")}`,
     deviceKey: `Obskure Dev Device ${tag}`,
     dispose() {
@@ -102,8 +103,7 @@ export function launchAgain(profile, args = []) {
   return run.status;
 }
 
-/// The app page of an obskure.exe already listening on DevTools `port`, once it has rendered.
-export async function connectApp(port) {
+async function connect(port) {
   const endpoint = `http://127.0.0.1:${port}`;
   await waitFor(async () => (await fetch(`${endpoint}/json/version`)).ok, "the DevTools port");
   const browser = await chromium.connectOverCDP(endpoint);
@@ -122,6 +122,22 @@ export async function connectApp(port) {
   }
 }
 
+/// The app page of an obskure.exe already listening on DevTools `port`, once it has rendered.
+/// Locking replaces the app's WebView: `relink()` waits for the old one to end and returns
+/// the page of the new one, which is also `page` from then on.
+export async function connectApp(port) {
+  const link = { ...(await connect(port)), port };
+  link.relink = async (timeout = 15_000) => {
+    const old = link.browser;
+    await waitFor(async () => !old.isConnected(), "the old WebView to end", timeout);
+    Object.assign(link, await connect(port));
+    return link.page;
+  };
+  // Closing a DevTools connection to a WebView2 can wait forever.
+  link.close = () => Promise.race([link.browser.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+  return link;
+}
+
 /// Launches obskure.exe for `profile` and returns the page once the app has rendered.
 export async function startApp(profile, { args = [], exe = APP_EXE, port } = {}) {
   if (!existsSync(exe)) throw new Error(`build the app first: ${exe}`);
@@ -135,10 +151,9 @@ export async function startApp(profile, { args = [], exe = APP_EXE, port } = {})
   child.stdout.on("data", (d) => (log += d));
   child.stderr.on("data", (d) => (log += d));
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  let browser;
+  let link;
   const stop = async () => {
-    // A crashed page can leave close() waiting forever.
-    await Promise.race([browser?.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
+    await link?.close();
     if (child.exitCode === null) {
       try {
         execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
@@ -147,21 +162,45 @@ export async function startApp(profile, { args = [], exe = APP_EXE, port } = {})
     await exited;
   };
   try {
-    const connected = await connectApp(port);
-    browser = connected.browser;
-    return { page: connected.page, browser, child, port, stop, log: () => log };
+    link = await connectApp(port);
+    return Object.assign(link, { child, exited, stop, log: () => log });
   } catch (error) {
     await stop();
     throw new Error(`${error.message}\n${log}`);
   }
 }
 
-/// Process ids of the apps whose WebView2 profile lies under `dataDir`. The app denies
-/// other processes the access that would show its path; its WebView2 helpers do not.
-export function appPids(dataDir) {
-  const script = `$d = $args[0]; @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { $_.ParentProcessId } | Sort-Object -Unique) -join ' '`;
-  const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `& {${script}} '${dataDir.replace(/'/g, "''")}'`], { encoding: "utf8" });
-  return out.trim().split(/\s+/).filter(Boolean).map(Number);
+const INSTANCE_PS = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class ObskureInstance {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  public static uint Owner(string cls) {
+    IntPtr h = FindWindowExW(new IntPtr(-3), IntPtr.Zero, cls, null);
+    if (h == IntPtr.Zero) return 0;
+    uint pid; GetWindowThreadProcessId(h, out pid);
+    return pid;
+  }
+}
+"@
+[ObskureInstance]::Owner($args[0])
+`;
+
+/// The process id of the app running for `profile`, in a list, or an empty list. The app
+/// and its WebView2 processes refuse to show their path or command line to anyone, so it
+/// is found by the message window its single-instance claim makes (see instance.rs).
+export function appPids(profile) {
+  const cls = `dev.obskure.app.dev.${profile.tag}.window`;
+  const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", `& {${INSTANCE_PS}} '${cls}'`], { encoding: "utf8" });
+  const pid = Number(out.trim());
+  return pid > 0 ? [pid] : [];
+}
+
+/// What the tray's Quit does, for a debug app under test, which has no tray.
+export function quitApp(profile, exe = APP_EXE) {
+  return spawnSync(exe, ["--quit"], { env: appEnv(profile), timeout: 15_000, windowsHide: true }).status;
 }
 
 export function kill(pid) {

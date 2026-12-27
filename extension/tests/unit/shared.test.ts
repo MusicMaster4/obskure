@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fromBase64, toBase64 } from "../../src/shared/bytes";
-import { parseContentMessage, parsePopupRequest, parseWorkerMessage } from "../../src/shared/messages";
+import { parseCommandReply, parseContentMessage, parsePopupRequest, parseWorkerMessage } from "../../src/shared/messages";
 import { barMayShow, FOLLOW_MS, pageAddress, siteKey } from "../../src/shared/url";
 import { isReleaseVersion, manifestVersion } from "../../src/shared/version";
 import { parseReply } from "../../src/background/ops";
@@ -84,8 +84,8 @@ describe("the save bar follows a login only a little way", () => {
 describe("content messages are checked like page input", () => {
   test("valid ones pass through without extra keys", () => {
     expect(parseContentMessage({ t: "fill", id: "a1", part: "all", dpr: 1.25 })).toEqual({ t: "fill", id: "a1", part: "all", dpr: 1.25 });
-    expect(parseContentMessage({ t: "frame", fields: true, visible: false, loginShown: false })).toEqual({ t: "frame", fields: true, visible: false, loginShown: false });
-    expect(parseContentMessage({ t: "captured", kind: "signup", username: "me", password: "pw" })).toEqual({ t: "captured", kind: "signup", username: "me", password: "pw" });
+    expect(parseContentMessage({ t: "frame", fields: true, visible: false, forms: ["login"] })).toEqual({ t: "frame", fields: true, visible: false, forms: ["login"] });
+    expect(parseContentMessage({ t: "captured", kind: "signup", username: "me", password: "pw", sure: true })).toEqual({ t: "captured", kind: "signup", username: "me", password: "pw", sure: true });
   });
 
   test("anything off is dropped", () => {
@@ -125,7 +125,7 @@ describe("app replies", () => {
       items: [{ id: "a", title: "T", username: "u", otp: false, exact: true }],
     });
     expect(parseReply("fill", { username: "u", password: "p", otp: null })).toEqual({ username: "u", password: "p" });
-    expect(parseReply("check", { action: "update", id: "a", title: "GitHub" })).toEqual({ action: "update", id: "a", title: "GitHub" });
+    expect(parseReply("check", { action: "update", id: "a", title: "GitHub" })).toEqual({ action: "update", id: "a", title: "GitHub", auto: false });
   });
 
   test("wrong shapes throw", () => {
@@ -133,5 +133,63 @@ describe("app replies", () => {
     expect(() => parseReply("check", { action: "update", title: "x" })).toThrow();
     expect(() => parseReply("status", { version: "1", ext: "1", count: -1, autofill: true })).toThrow();
     expect(() => parseReply("generate", { password: "" })).toThrow();
+  });
+});
+
+describe("signup and automatic saving messages", () => {
+  test("from content scripts", () => {
+    for (const m of [
+      { t: "bar", choice: "undo" },
+      { t: "generate", length: 16, symbols: false },
+      { t: "emails", login: true },
+      { t: "signup" },
+      { t: "signup-close" },
+      { t: "flow" },
+      { t: "failed" },
+      { t: "menu", kind: "new", click: false },
+    ]) {
+      expect(parseContentMessage(m)).toEqual(m as never);
+    }
+    const bad: unknown[] = [
+      { t: "generate", length: 4, symbols: true },
+      { t: "generate", length: 500, symbols: true },
+      { t: "generate", length: 20, symbols: true, url: "https://evil.example/" },
+      { t: "bar", choice: "steal" },
+      { t: "emails", login: "yes" },
+      { t: "signup", email: "me@evil.example" },
+      { t: "menu", kind: "new" },
+      { t: "captured", kind: "signup", username: "me", password: "pw" },
+    ];
+    for (const m of bad) expect(parseContentMessage(m)).toBeNull();
+  });
+
+  test("from the worker", () => {
+    const saved = { t: "bar", action: "saved", host: "a.example", username: "me", title: "A", ms: 8000 };
+    expect(parseWorkerMessage(saved)).toEqual(saved as never);
+    expect(parseWorkerMessage({ ...saved, ms: 99_999 })).toBeNull();
+    expect(parseWorkerMessage({ t: "command" })).toEqual({ t: "command" });
+    expect(parseWorkerMessage({ t: "open-menu" })).toEqual({ t: "open-menu" });
+    expect(parseWorkerMessage({ t: "fill", auto: false, mode: "signup", username: "me@a.example", password: "p" })).not.toBeNull();
+    expect(parseWorkerMessage({ t: "fill", auto: false, mode: "everything" })).toBeNull();
+  });
+
+  test("what the shortcut finds", () => {
+    const r = { form: "signup", sure: true, typed: false, length: 20, symbols: true };
+    expect(parseCommandReply(r)).toEqual(r as never);
+    expect(parseCommandReply({ ...r, form: "bank" })).toBeNull();
+    expect(parseCommandReply({ ...r, length: 3 })).toBeNull();
+    expect(parseCommandReply({ ...r, sure: "yes" })).toBeNull();
+    expect(parseCommandReply(null)).toBeNull();
+  });
+
+  test("app replies for the new ops", () => {
+    expect(parseReply("check", { action: "save", title: "A", auto: true })).toEqual({ action: "save", title: "A", auto: true });
+    expect(() => parseReply("check", { action: "save", title: "A", auto: "yes" })).toThrow();
+    expect(parseReply("emails", { default: "me@a.example", emails: ["me@a.example", "w@a.example", "w@a.example"] })).toEqual({ default: "me@a.example", emails: ["w@a.example"] });
+    expect(parseReply("emails", { default: null, emails: [] })).toEqual({ default: null, emails: [] });
+    expect(() => parseReply("emails", { default: "not an address", emails: [] })).toThrow();
+    expect(() => parseReply("emails", { default: null, emails: ["a@b", "c@d", "e@f", "g@h", "i@j"] })).toThrow();
+    expect(() => parseReply("emails", { emails: [] })).toThrow();
+    expect(parseReply("undo", { anything: 1 })).toEqual({});
   });
 });

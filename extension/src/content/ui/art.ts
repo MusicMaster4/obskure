@@ -27,8 +27,7 @@ export function paintMoon(canvas: HTMLCanvasElement, css: number, phase: number,
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** The key icon from the shared set, for the generator row. */
-export function keyIcon(): SVGSVGElement {
+function icon(paths: string[]): SVGSVGElement {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
   svg.setAttribute("fill", "none");
@@ -37,12 +36,25 @@ export function keyIcon(): SVGSVGElement {
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
-  for (const d of ["M3.5 13a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z", "M9.5 10.5 16.25 3.75", "M13.75 6.25l2 2", "M11.75 8.25l1.5 1.5"]) {
+  for (const d of paths) {
     const path = document.createElementNS(SVG, "path");
     path.setAttribute("d", d);
     svg.append(path);
   }
   return svg;
+}
+
+/** The key icon from the shared set, for the generator row. */
+export const keyIcon = () => icon(["M3.5 13a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0z", "M9.5 10.5 16.25 3.75", "M13.75 6.25l2 2", "M11.75 8.25l1.5 1.5"]);
+
+/** The close icon from the shared set. */
+export const closeIcon = () => icon(["M5.25 5.25l9.5 9.5", "M14.75 5.25l-9.5 9.5"]);
+
+/** A shortcut as Chrome writes it, "Ctrl+Shift+L", drawn as small keys. */
+export function keysOf(shortcut: string): HTMLSpanElement {
+  const keys = el("span", "keys");
+  for (const k of shortcut.split("+").filter(Boolean).slice(0, 4)) keys.append(el("kbd", "", k.slice(0, 12)));
+  return keys;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {

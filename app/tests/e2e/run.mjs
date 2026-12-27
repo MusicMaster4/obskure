@@ -120,10 +120,13 @@ async function main() {
   const consoleLines = [];
   let app;
   let bridge;
+  const watch = (page) => {
+    page.on("console", (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
+    return page;
+  };
   const start = async (args) => {
     app = await startApp(profile, { args });
-    app.page.on("console", (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
-    return app.page;
+    return watch(app.page);
   };
   const started = Date.now();
   try {
@@ -204,8 +207,8 @@ async function main() {
     await seen(page.getByText("Chrome"), "paired browser listed");
     await page.getByRole("button", { name: "Vault" }).click();
 
-    step("lock, wrong code, unlock");
-    await lock(page);
+    step("lock, wrong code, unlock: the page that showed the password is gone");
+    page = watch(await lock(app));
     expect(!(await page.content()).includes(password), "nothing secret left in the page");
     await bridge.next((e) => e.event === "push" && e.push.ev === "locked", "locked push");
     const pw = page.getByLabel("Master password");
@@ -233,7 +236,7 @@ async function main() {
     // three codes, which the one-step drift window allows without waiting.
     step("recover with the recovery key");
     const oldSecret = vault.secret;
-    await lock(page);
+    page = watch(await lock(app));
     await page.getByRole("button", { name: "Use recovery key" }).click();
     await page.getByLabel("Master password").fill(vault.password);
     await page.getByLabel("Recovery key").fill(vault.groups.join(""));
@@ -258,7 +261,7 @@ async function main() {
     await page.getByRole("button", { name: "Vault" }).click();
 
     step("the old password fails, the new one and the new authenticator open the vault");
-    await lock(page);
+    page = watch(await lock(app));
     const gate = page.getByLabel("Master password");
     await gate.fill(vault.password);
     await gate.press("Enter");

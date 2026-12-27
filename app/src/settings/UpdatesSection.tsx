@@ -4,7 +4,7 @@ import { api, type AppState, type Settings } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { ago } from "../lib/format";
 import { useUpdateStatus } from "../lib/update";
-import type { Patch } from "./Settings";
+import { useSettingError, type Patch } from "./Settings";
 import { SettingGroup, SettingRow } from "./Row";
 
 export function UpdatesSection({ state, settings, patch }: { state: AppState; settings: Settings; patch: Patch }) {
@@ -12,6 +12,7 @@ export function UpdatesSection({ state, settings, patch }: { state: AppState; se
   const [status, setStatus] = useUpdateStatus();
   const [busy, setBusy] = useState(false);
   const fail = (e: unknown) => toast.show({ text: errorText(e), tone: "bad" });
+  const failed = useSettingError();
 
   const check = async () => {
     setBusy(true);
@@ -102,10 +103,10 @@ export function UpdatesSection({ state, settings, patch }: { state: AppState; se
       </SettingGroup>
       <SettingGroup title="Automatic">
         <SettingRow title="Check for updates" hint="At start and every 6 hours. Installs only when you click Update.">
-          <Toggle checked={settings.autoUpdate} onChange={(v) => void patch({ autoUpdate: v }).catch(fail)} label="Check for updates" />
+          <Toggle checked={settings.autoUpdate} onChange={(v) => void patch({ autoUpdate: v }).catch(failed)} label="Check for updates" />
         </SettingRow>
         <SettingRow title="Start with Windows" hint="Opens locked when you sign in.">
-          <Toggle checked={settings.launchAtLogin} onChange={(v) => void patch({ launchAtLogin: v }).catch(fail)} label="Start with Windows" />
+          <Toggle checked={settings.launchAtLogin} onChange={(v) => void patch({ launchAtLogin: v }).catch(failed)} label="Start with Windows" />
         </SettingRow>
       </SettingGroup>
     </>

@@ -12,6 +12,7 @@
 
 mod outbox;
 mod requests;
+mod saves;
 mod status;
 
 pub use status::{Browser, BrowserStatus, Pending};
@@ -25,6 +26,7 @@ use obskure_bridge::pipe::{PipeCloser, PipeListener, PipeStream, Stopper};
 use obskure_bridge::server::{Keyring, Output, PairingPrompt, Server, ServerConfig};
 use obskure_core::PairingKey;
 use outbox::Outbox;
+use saves::Saves;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
@@ -37,6 +39,8 @@ use std::time::{Duration, Instant};
 /// Connections beyond this are dropped. Each browser profile holds one.
 const MAX_CONNECTIONS: usize = 16;
 const TICK: Duration = Duration::from_millis(500);
+/// How long quitting waits for the quit frame to leave.
+const QUIT_WAIT: Duration = Duration::from_secs(1);
 
 /// What the pipe needs from the app around it.
 pub trait PipeHost: Send + Sync {
@@ -76,6 +80,7 @@ struct Conn {
 struct ConnState {
     server: Server,
     out: Outbox,
+    saves: Saves,
 }
 
 struct Prompt {
@@ -186,6 +191,23 @@ impl Bridge {
         Ok(())
     }
 
+    /// Tells every connection the app is quitting, so the extension stops asking, waits
+    /// a moment for the frames to leave, then stops.
+    pub fn quit(&self) {
+        let conns: Vec<Arc<Conn>> = guard(&self.conns).values().cloned().collect();
+        for conn in &conns {
+            let mut st = guard(&conn.state);
+            let outputs = st.server.quit();
+            self.apply(conn, &mut st, outputs);
+            st.out.close();
+        }
+        let deadline = Instant::now() + QUIT_WAIT;
+        for conn in &conns {
+            guard(&conn.state).out.wait(deadline);
+        }
+        self.stop();
+    }
+
     /// Stops accepting and closes every connection.
     pub fn stop(&self) {
         if let Some(stopper) = guard(&self.stopper).take() {
@@ -234,6 +256,7 @@ impl Bridge {
             state: Mutex::new(ConnState {
                 server: Server::new(self.config.clone()),
                 out,
+                saves: Saves::default(),
             }),
             closer,
         });
@@ -289,7 +312,7 @@ impl Bridge {
                         version: &self.config.app_version,
                         ext_on_disk: &self.config.ext_version,
                     };
-                    let result = requests::handle(&cx, request);
+                    let result = requests::handle(&cx, &mut st.saves, request);
                     if let Ok(more) = st.server.reply(i, result) {
                         prepend(&mut queue, more);
                     }
@@ -364,27 +387,30 @@ impl Bridge {
                 Ok(Event::Browsers) => self.host.browsers_changed(self.status()),
                 Ok(Event::Locked) => {
                     guard(&self.connected).clear();
-                    self.each(|server, _| server.vault_locked());
+                    self.each(|st, _| {
+                        st.saves.clear();
+                        st.server.vault_locked()
+                    });
                     self.host.browsers_changed(self.status());
                 }
-                Ok(Event::Opened) => self.each(|server, _| server.vault_opened()),
-                Ok(Event::Items) => self.each(|server, _| server.push(&Push::Items)),
+                Ok(Event::Opened) => self.each(|st, _| st.server.vault_opened()),
+                Ok(Event::Items) => self.each(|st, _| st.server.push(&Push::Items)),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             if Instant::now() >= next_tick {
-                self.each(|server, now| server.tick(now));
+                self.each(|st, now| st.server.tick(now));
                 next_tick = Instant::now() + TICK;
             }
         }
     }
 
-    /// Runs `f` on every connection's server and carries out what it returns.
-    fn each(&self, f: impl Fn(&mut Server, u64) -> Vec<Output>) {
+    /// Runs `f` on every connection and carries out what its server returns.
+    fn each(&self, f: impl Fn(&mut ConnState, u64) -> Vec<Output>) {
         let conns: Vec<Arc<Conn>> = guard(&self.conns).values().cloned().collect();
         for conn in conns {
             let mut st = guard(&conn.state);
-            let outputs = f(&mut st.server, self.session.env().now());
+            let outputs = f(&mut st, self.session.env().now());
             if !outputs.is_empty() && !self.apply(&conn, &mut st, outputs) {
                 st.out.close();
             }

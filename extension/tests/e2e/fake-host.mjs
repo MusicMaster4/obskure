@@ -2,6 +2,12 @@
 // Chrome starts it through host.cmd. It reads its vault and settings from
 // $OBSKURE_FAKE_DIR/config.json (re-read while running, so tests can lock,
 // unlock or change items) and appends every frame to log.jsonl.
+//
+// The saving rules of docs/PROTOCOL.md are kept in vault.json, which outlives
+// one connection: recent passwords, automatic saves, and with `store` the
+// logins saved from the browser. `legacy` answers like an app from before
+// signup and automatic saving: no `auto`, no `emails` or `undo`, and
+// unknown request fields refused.
 import { createCipheriv, createDecipheriv, createECDH, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, watchFile, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,6 +17,11 @@ if (!dir) process.exit(2);
 const CONFIG = join(dir, "config.json");
 const PAIRINGS = join(dir, "pairings.json");
 const LOG = join(dir, "log.jsonl");
+const VAULT = join(dir, "vault.json");
+const CONN = randomBytes(4).toString("hex");
+const AUTO_MS = 10 * 60_000;
+const UNDO_MS = 120_000;
+const AUTO_MAX = 10;
 
 const readJson = (p, fallback) => {
   try {
@@ -19,7 +30,23 @@ const readJson = (p, fallback) => {
     return fallback;
   }
 };
-const config = () => ({ locked: false, disk: "0.1.0", autofill: true, allow: "allow", offline: false, items: [], ...readJson(CONFIG, {}) });
+const config = () => ({
+  locked: false,
+  disk: "0.1.0",
+  autofill: true,
+  allow: "allow",
+  offline: false,
+  items: [],
+  autoSave: true,
+  defaultEmail: "",
+  emails: [],
+  legacy: false,
+  store: false,
+  refuseAuto: false,
+  ...readJson(CONFIG, {}),
+});
+const vault = () => ({ saved: [], generated: [], autoSaves: [], ...readJson(VAULT, {}) });
+const keep = (v) => writeFileSync(VAULT, JSON.stringify(v));
 const log = (entry) => appendFileSync(LOG, `${JSON.stringify({ at: Date.now(), ...entry })}\n`);
 
 const sha = (...p) => createHash("sha256").update(Buffer.concat(p)).digest();
@@ -42,7 +69,20 @@ function send(frame) {
   log({ dir: "out", frame: shown });
 }
 
-const state = { nonceE: null, pair: null, challenge: null, session: null, toldLocked: false, lastLocked: null, lastItems: null, lastUpdate: null, lastKick: null, started: false, waiting: null };
+const state = {
+  nonceE: null,
+  pair: null,
+  challenge: null,
+  session: null,
+  toldLocked: false,
+  lastLocked: null,
+  lastItems: null,
+  lastUpdate: null,
+  lastKick: null,
+  lastQuit: null,
+  started: false,
+  waiting: null,
+};
 
 function sealed(inner) {
   const s = state.session;
@@ -75,10 +115,32 @@ function matches(item, raw) {
   return null;
 }
 
+/** docs/PROTOCOL.md, saving rules: when the app saves without asking. */
+function autoFor(cfg, v, req, same) {
+  if (!cfg.autoSave) return false;
+  if (v.autoSaves.filter((a) => Date.now() - a.at < AUTO_MS).length >= AUTO_MAX) return false;
+  if (!same) return true;
+  const h = host(new URL(req.url));
+  if (v.generated.some((g) => g.host === h && g.password === req.password)) return true;
+  return v.autoSaves.some((a) => a.id === same.id && !a.undone && Date.now() - a.at < AUTO_MS);
+}
+
+const KNOWN = {
+  check: ["url", "username", "password"],
+  save: ["url", "title", "username", "password", "id"],
+  generate: ["length", "symbols"],
+};
+
 function answer(req) {
   const cfg = config();
-  const items = cfg.items;
+  const v = vault();
+  const items = cfg.store ? [...v.saved, ...cfg.items.filter((x) => !v.saved.some((s) => s.id === x.id))] : cfg.items;
   const byId = (id) => items.find((x) => x.id === id);
+  if (cfg.legacy) {
+    if (req.op === "emails" || req.op === "undo") return { ok: false, error: "invalid" };
+    const known = KNOWN[req.op];
+    if (known && Object.keys(req).some((k) => k !== "i" && k !== "op" && !known.includes(k))) return { ok: false, error: "invalid" };
+  }
   switch (req.op) {
     case "status":
       return { ok: true, version: "0.1.0", ext: cfg.disk, count: items.length, autofill: cfg.autofill };
@@ -101,14 +163,44 @@ function answer(req) {
     }
     case "check": {
       const same = items.find((x) => matches(x, req.url) && x.username === req.username);
-      if (!same) return { ok: true, action: "save", title: new URL(req.url).hostname };
-      if (same.password === req.password) return { ok: true, action: "none", title: same.title };
-      return { ok: true, action: "update", id: same.id, title: same.title };
+      const auto = cfg.legacy ? {} : { auto: autoFor(cfg, v, req, same) };
+      if (!same) return { ok: true, action: "save", title: new URL(req.url).hostname, ...auto };
+      if (same.password === req.password) return { ok: true, action: "none", title: same.title, ...(cfg.legacy ? {} : { auto: false }) };
+      return { ok: true, action: "update", id: same.id, title: same.title, ...auto };
     }
-    case "save":
-      return { ok: true, id: req.id ?? "new1" };
-    case "generate":
-      return { ok: true, password: "Gen-" + "x".repeat(Math.max(4, (req.length ?? 20) - 4)) };
+    case "save": {
+      const same = req.id ? byId(req.id) : items.find((x) => matches(x, req.url) && x.username === req.username);
+      // `refuseAuto` stands for the rules changing between check and save.
+      if (req.auto && (cfg.refuseAuto || !autoFor(cfg, v, req, same))) return { ok: false, error: "busy" };
+      const id = req.id ?? (cfg.store ? `new${v.saved.length + v.autoSaves.length + 1}` : "new1");
+      if (req.auto) v.autoSaves.push({ id, at: Date.now(), conn: CONN, fresh: !same, prev: same?.password ?? null });
+      if (cfg.store) {
+        const item = { id, title: req.title, username: req.username, password: req.password, urls: [new URL(req.url).origin] };
+        v.saved = [...v.saved.filter((x) => x.id !== id), same ? { ...same, password: req.password } : item];
+      }
+      keep(v);
+      if (cfg.store) setTimeout(() => state.session && sealed({ ev: "items" }), 20);
+      return { ok: true, id };
+    }
+    case "undo": {
+      const a = v.autoSaves.find((x) => x.id === req.id && x.conn === CONN && !x.undone && Date.now() - x.at < UNDO_MS);
+      if (!a) return { ok: false, error: "invalid" };
+      a.undone = true;
+      if (cfg.store) v.saved = a.fresh ? v.saved.filter((x) => x.id !== a.id) : v.saved.map((x) => (x.id === a.id ? { ...x, password: a.prev } : x));
+      keep(v);
+      return { ok: true };
+    }
+    case "generate": {
+      const length = req.length ?? 20;
+      const password = (req.symbols === false ? "Gen0" : "Gen-") + "x".repeat(Math.max(4, length - 4));
+      if (req.url) {
+        v.generated.push({ host: host(new URL(req.url)), password, at: Date.now() });
+        keep(v);
+      }
+      return { ok: true, password };
+    }
+    case "emails":
+      return { ok: true, default: cfg.defaultEmail || null, emails: cfg.emails.filter((e) => e !== cfg.defaultEmail).slice(0, 4) };
     case "search": {
       const q = String(req.q).toLowerCase();
       const found = items.filter((x) => !q || x.title.toLowerCase().includes(q) || x.username.toLowerCase().includes(q));
@@ -215,7 +307,15 @@ function onConfigChange() {
   const cfg = config();
   // Like the app quitting: the extension has to reconnect.
   if (state.started && cfg.kick !== state.lastKick) fail("kicked");
+  // The owner quits from the tray: the app says so first, in any state.
+  if (state.started && cfg.quit !== state.lastQuit) {
+    send({ t: "quit" });
+    state.lastQuit = cfg.quit;
+    setTimeout(() => fail("quit"), 50);
+    return;
+  }
   state.lastKick = cfg.kick;
+  state.lastQuit = cfg.quit;
   state.started = true;
   if (state.lastLocked !== null && cfg.locked !== state.lastLocked) {
     if (cfg.locked && state.session) {

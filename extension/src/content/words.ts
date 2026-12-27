@@ -52,7 +52,9 @@ export const NOT_OTP = re(
 
 export const SEARCH = re("search|busca\\w*|pesquis\\w*|recherche\\w*|such\\w*|cerca|query|q|find|zoek\\w*");
 
-export const NEWSLETTER = re("newsletter|subscribe\\w*|subscription|inscreva se na|assine|suscrib\\w*|abonn\\w*|aanmelden voor");
+export const NEWSLETTER = re(
+  "newsletter\\w*|subscribe\\w*|subscription|mailing list|email updates|stay in touch|keep me updated|get updates|latest news|inscreva se na|assine|novidades|suscrib\\w*|boletin|abonn\\w*|aanmelden voor",
+);
 
 export const SIGNUP = re(
   "sign ?up|signup|register|registration|create (?:an |your |new )?account|join|criar (?:uma |sua )?conta|crie (?:sua |uma )?conta|cadastr\\w*|registr\\w*|crear (?:una |tu )?cuenta|konto erstellen|s inscrire|inscription|creer (?:un |votre )?compte|iscriviti|crea (?:un )?account|account aanmaken",
@@ -74,3 +76,28 @@ export const CARD = re(
 export const NEXT = re("next|continue|proximo|avancar|continuar|seguinte|siguiente|weiter|suivant|continuer|avanti|volgende|doorgaan");
 
 export const has = (pattern: RegExp, text: string) => pattern.test(text);
+
+/** Checkboxes signup forms have. */
+export const TERMS = re(
+  "terms\\w*|conditions|privacy|agree\\w*|accept\\w*|termos|condicoes|privacidade|concordo|aceito|terminos|condiciones|acepto|bedingungen|datenschutz\\w*|akzeptiere\\w*|confidentialite|termini|accetto|voorwaarden|akkoord",
+);
+
+/** Links login forms have. */
+export const FORGOT = re(
+  "forgot\\w*|forgotten|reset (?:your )?password|trouble signing in|esqueci\\w*|esqueceu|olvid\\w*|vergessen|oublie\\w*|dimenticat\\w*|vergeten",
+);
+
+/** Checkboxes login forms have. */
+export const REMEMBER = re(
+  "remember me|keep me (?:signed|logged) in|stay (?:signed|logged) in|lembrar\\w*|manter (?:me )?conectado|recordar\\w*|mantener (?:la )?sesion|angemeldet bleiben|se souvenir de moi|rester connecte|ricordami|onthoud mij|ingelogd blijven",
+);
+
+/** Buttons and links that leave a form without submitting it. */
+export const NOT_SUBMIT = re(
+  "cancel|back|voltar|cancelar|zuruck|abbrechen|retour|annuler|annulla|indietro|terug|annuleren|close|fechar|cerrar|show|hide|mostrar|ocultar|esconder|forgot\\w*|esqueci\\w*|olvid\\w*|vergessen|oublie\\w*",
+);
+
+/** Password rules that leave symbols out. */
+export const NO_SYMBOLS = re(
+  "no special characters?|no symbols?|without (?:special characters?|symbols?)|letters and (?:numbers|digits) only|only letters and (?:numbers|digits)|alphanumeric(?: characters?)? only|only alphanumeric(?: characters?)?|sem caracteres especiais|apenas letras e numeros|somente letras e numeros|sin caracteres especiales|solo letras y numeros|keine sonderzeichen|sans caracteres speciaux",
+);

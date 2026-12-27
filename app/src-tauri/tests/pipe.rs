@@ -9,7 +9,7 @@ use obskure_app::pipe::{Bridge, BrowserStatus, Extension, PipeHost, PipeOptions}
 use obskure_app::session::{AppState, Kdf, Parts, Session, Sink};
 use obskure_bridge::client::{Client, ClientEvent, ClientOutput};
 use obskure_bridge::frame::{read_frame, write_frame};
-use obskure_bridge::ops::{CopyField, ErrorCode, Push, Reply, Request};
+use obskure_bridge::ops::{CopyField, ErrorCode, Push, Reply, Request, Secret};
 use obskure_bridge::pipe::{PipeCloser, PipeStream, PipeWriter};
 use obskure_bridge::wire::HostHeader;
 use obskure_bridge::PAIRING_TTL_MS;
@@ -295,12 +295,16 @@ impl Ext {
         self.send(&hello);
     }
 
+    /// Sends a request and waits for its reply. Item pushes sent meanwhile are skipped.
     fn request(&mut self, request: Request) -> Result<Reply, ErrorCode> {
         let (i, frame) = self.client.request(&request).unwrap();
         self.send(&frame);
-        match self.event() {
-            Some(ClientEvent::Reply { i: got, result }) if got == i => result,
-            other => panic!("expected reply {i}, got {other:?}"),
+        loop {
+            match self.event() {
+                Some(ClientEvent::Push(Push::Items)) => {}
+                Some(ClientEvent::Reply { i: got, result }) if got == i => return result,
+                other => panic!("expected reply {i}, got {other:?}"),
+            }
         }
     }
 
@@ -531,4 +535,189 @@ fn a_client_that_never_reads_cannot_stall_the_others() {
     app.unlock();
     ext.expect(ClientEvent::Ready);
     closer.close();
+}
+
+/// A login for `https://site{n}.com`, saved in the app.
+fn add_site(app: &App, n: usize) -> String {
+    let input = serde_json::from_value(serde_json::json!({
+        "kind": "login", "title": format!("Site {n}"), "username": "ana",
+        "urls": [format!("https://site{n}.com")], "favorite": false, "password": "Pa55-word"
+    }))
+    .unwrap();
+    app.session.save_item(input).unwrap().id
+}
+
+#[test]
+fn quitting_tells_every_connection() {
+    let app = app();
+    let mut paired = Ext::paired(&app);
+    let mut stranger = Ext::connect(&app);
+    assert!(matches!(
+        stranger.event(),
+        Some(ClientEvent::Unpaired { .. })
+    ));
+    app.bridge.quit();
+    for ext in [&mut paired, &mut stranger] {
+        ext.expect(ClientEvent::Quit);
+        assert_eq!(ext.event(), None, "the connection closes");
+    }
+}
+
+#[test]
+fn an_automatic_save_is_taken_back_only_by_its_browser() {
+    let app = app();
+    let mut mine = Ext::paired(&app);
+    app.status_until("the first prompt gone", |s| s.pending.is_none());
+    let mut other = Ext::paired(&app);
+    let url = "https://shop.com/login".to_owned();
+    let check = mine.request(Request::Check {
+        url: url.clone(),
+        username: "ana".into(),
+        password: Secret::new("Shop-Pa55"),
+    });
+    assert!(
+        matches!(check, Ok(Reply::Check { auto: true, .. })),
+        "{check:?}"
+    );
+    let save = |auto: bool, url: &str| Request::Save {
+        url: url.into(),
+        title: String::new(),
+        username: "ana".into(),
+        password: Secret::new("Shop-Pa55"),
+        id: None,
+        auto,
+    };
+    assert_eq!(
+        mine.request(save(true, "http://shop.com/")),
+        Err(ErrorCode::Busy),
+        "an http page asks first"
+    );
+    let id = match mine.request(save(true, &url)) {
+        Ok(Reply::Save { id }) => id,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        other.request(Request::Undo { id: id.clone() }),
+        Err(ErrorCode::Invalid)
+    );
+    assert_eq!(app.session.list_items().unwrap().len(), 2);
+    assert_eq!(
+        mine.request(Request::Undo { id: id.clone() }),
+        Ok(Reply::Undo {})
+    );
+    assert_eq!(app.session.list_items().unwrap().len(), 1);
+    assert_eq!(
+        mine.request(Request::Undo {
+            id: app.item.clone()
+        }),
+        Err(ErrorCode::Invalid),
+        "an item it never saved"
+    );
+    assert_eq!(mine.request(Request::Undo { id }), Err(ErrorCode::Invalid));
+}
+
+#[test]
+fn a_browser_collecting_logins_locks_the_app() {
+    let app = app();
+    let mut ext = Ext::paired(&app);
+    let ids: Vec<String> = (0..10).map(|n| add_site(&app, n)).collect();
+    let fill = |id: &str, n: usize| Request::Fill {
+        id: id.to_owned(),
+        url: format!("https://site{n}.com/"),
+    };
+    for (n, id) in ids[..9].iter().enumerate() {
+        assert!(ext.request(fill(id, n)).is_ok());
+    }
+    let example = Request::Otp {
+        id: app.item.clone(),
+        url: "https://example.com/".into(),
+    };
+    // The example login has no code: refused before it counts.
+    assert_eq!(ext.request(example), Err(ErrorCode::NotFound));
+    let example = Request::Fill {
+        id: app.item.clone(),
+        url: "https://example.com/".into(),
+    };
+    assert!(ext.request(example).is_ok(), "the tenth");
+    assert_eq!(ext.request(fill(&ids[9], 9)), Err(ErrorCode::Locked));
+    assert!(!app.session.is_unlocked());
+    assert!(app.session.state().locked_by_guard);
+    ext.expect(ClientEvent::Push(Push::Locked));
+}
+
+#[test]
+fn copying_passwords_counts_like_filling() {
+    let app = app();
+    let mut ext = Ext::paired(&app);
+    let ids: Vec<String> = (0..10).map(|n| add_site(&app, n)).collect();
+    let copy = |id: &str, field: CopyField| Request::Copy {
+        id: id.to_owned(),
+        field,
+    };
+    for id in &ids {
+        assert!(ext.request(copy(id, CopyField::Username)).is_ok());
+    }
+    assert!(app.session.is_unlocked(), "usernames are not logins");
+    for id in &ids {
+        assert!(ext.request(copy(id, CopyField::Password)).is_ok());
+    }
+    assert_eq!(
+        ext.request(copy(&app.item, CopyField::Password)),
+        Err(ErrorCode::Locked),
+        "the eleventh"
+    );
+    assert!(app.session.state().locked_by_guard);
+    ext.expect(ClientEvent::Push(Push::Locked));
+}
+
+#[test]
+fn emails_and_generated_passwords() {
+    let app = app();
+    let mut ext = Ext::paired(&app);
+    let url = "https://shop.com/signup".to_owned();
+    assert_eq!(
+        ext.request(Request::Emails { url: url.clone() }),
+        Ok(Reply::Emails {
+            default: None,
+            emails: vec![]
+        })
+    );
+    app.session
+        .set_vault_settings(&obskure_core::SettingsPatch {
+            default_email: Some("ana@example.com".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        ext.request(Request::Emails { url: url.clone() }),
+        Ok(Reply::Emails {
+            default: Some("ana@example.com".into()),
+            emails: vec![]
+        })
+    );
+    let generate = |url: Option<String>| Request::Generate {
+        length: Some(24),
+        symbols: None,
+        url,
+    };
+    let made = match ext.request(generate(Some(url))) {
+        Ok(Reply::Generate { password }) => password,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(made.expose().chars().count(), 24);
+    assert!(matches!(
+        ext.request(generate(None)),
+        Ok(Reply::Generate { .. })
+    ));
+    let kept = app.session.list_generated().unwrap();
+    assert_eq!(kept.len(), 1, "only the one made for a page");
+    assert_eq!(kept[0].host, "shop.com");
+    assert_eq!(
+        app.session.reveal_generated(&kept[0].id).unwrap().as_str(),
+        made.expose()
+    );
+    assert_eq!(
+        ext.request(generate(Some("javascript:alert(1)".into()))),
+        Err(ErrorCode::Invalid)
+    );
 }

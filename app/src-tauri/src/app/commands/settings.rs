@@ -1,4 +1,4 @@
-//! Settings: four live in the vault, `launchAtLogin` and `autoUpdate` in settings.json.
+//! Settings: six live in the vault, `launchAtLogin` and `autoUpdate` in settings.json.
 
 use super::{blocking, Shared};
 use crate::app::state::App;

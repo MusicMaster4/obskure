@@ -90,12 +90,25 @@ pub enum Request {
         password: Secret,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
+        /// Saved without asking. The app checks its own rules again.
+        #[serde(default, skip_serializing_if = "is_false")]
+        auto: bool,
+    },
+    /// Takes back an automatic save this connection made.
+    Undo {
+        id: String,
     },
     Generate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         length: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         symbols: Option<bool>,
+        /// The page it is for: the app keeps the password for that host.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+    },
+    Emails {
+        url: String,
     },
     Search {
         q: String,
@@ -111,6 +124,10 @@ pub enum Request {
     Lock,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Which op a request or reply belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OpKind {
@@ -120,7 +137,9 @@ pub enum OpKind {
     Otp,
     Check,
     Save,
+    Undo,
     Generate,
+    Emails,
     Search,
     Copy,
     Open,
@@ -136,7 +155,9 @@ impl Request {
             Request::Otp { .. } => OpKind::Otp,
             Request::Check { .. } => OpKind::Check,
             Request::Save { .. } => OpKind::Save,
+            Request::Undo { .. } => OpKind::Undo,
             Request::Generate { .. } => OpKind::Generate,
+            Request::Emails { .. } => OpKind::Emails,
             Request::Search { .. } => OpKind::Search,
             Request::Copy { .. } => OpKind::Copy,
             Request::Open { .. } => OpKind::Open,
@@ -199,12 +220,20 @@ pub enum Reply {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         title: String,
+        /// Save without asking.
+        auto: bool,
     },
     Save {
         id: String,
     },
+    Undo {},
     Generate {
         password: Secret,
+    },
+    Emails {
+        /// The address from Settings, or null.
+        default: Option<String>,
+        emails: Vec<String>,
     },
     Search {
         items: Vec<SearchItem>,
@@ -225,7 +254,9 @@ impl Reply {
             Reply::Otp { .. } => OpKind::Otp,
             Reply::Check { .. } => OpKind::Check,
             Reply::Save { .. } => OpKind::Save,
+            Reply::Undo {} => OpKind::Undo,
             Reply::Generate { .. } => OpKind::Generate,
+            Reply::Emails { .. } => OpKind::Emails,
             Reply::Search { .. } => OpKind::Search,
             Reply::Copy { .. } => OpKind::Copy,
             Reply::Open {} => OpKind::Open,
@@ -267,6 +298,13 @@ impl Reply {
             #[serde(default)]
             id: Option<String>,
             title: String,
+            #[serde(default)]
+            auto: bool,
+        }
+        #[derive(Deserialize)]
+        struct EmailsR {
+            default: Option<String>,
+            emails: Vec<String>,
         }
         #[derive(Deserialize)]
         struct IdR {
@@ -321,14 +359,26 @@ impl Reply {
                     action: r.action,
                     id: r.id,
                     title: r.title,
+                    auto: r.auto,
                 }
             }
             OpKind::Save => Reply::Save {
                 id: as_::<IdR>(json)?.id,
             },
+            OpKind::Undo => {
+                as_::<EmptyR>(json)?;
+                Reply::Undo {}
+            }
             OpKind::Generate => Reply::Generate {
                 password: as_::<PasswordR>(json)?.password,
             },
+            OpKind::Emails => {
+                let r: EmailsR = as_(json)?;
+                Reply::Emails {
+                    default: r.default,
+                    emails: r.emails,
+                }
+            }
             OpKind::Search => Reply::Search {
                 items: as_::<SearchR>(json)?.items,
             },
@@ -465,10 +515,41 @@ mod tests {
         let g = Request::Generate {
             length: None,
             symbols: Some(true),
+            url: None,
         };
         assert_eq!(
             value(&encode_request(2, &g)),
             json!({"i": 2, "op": "generate", "symbols": true})
+        );
+        let save = Request::Save {
+            url: "u".into(),
+            title: "t".into(),
+            username: "me".into(),
+            password: Secret::new("pw"),
+            id: None,
+            auto: true,
+        };
+        assert_eq!(
+            value(&encode_request(3, &save)),
+            json!({"i": 3, "op": "save", "url": "u", "title": "t", "username": "me", "password": "pw", "auto": true})
+        );
+        let plain = br#"{"i":4,"op":"save","url":"u","title":"t","username":"me","password":"pw"}"#;
+        assert!(
+            matches!(
+                decode_request(plain),
+                Some(Request::Save { auto: false, .. })
+            ),
+            "an older extension asks, as before"
+        );
+        assert_eq!(
+            decode_request(br#"{"i":5,"op":"undo","id":"x"}"#),
+            Some(Request::Undo { id: "x".into() })
+        );
+        assert_eq!(
+            decode_request(br#"{"i":6,"op":"emails","url":"https://a.com/"}"#),
+            Some(Request::Emails {
+                url: "https://a.com/".into()
+            })
         );
     }
 
@@ -498,10 +579,24 @@ mod tests {
                 username: "me".into(),
                 password: Secret::new("pw"),
                 id: Some("9".into()),
+                auto: false,
             },
+            Request::Save {
+                url: "u".into(),
+                title: "t".into(),
+                username: "me".into(),
+                password: Secret::new("pw"),
+                id: None,
+                auto: true,
+            },
+            Request::Undo { id: "9".into() },
             Request::Generate {
                 length: Some(20),
                 symbols: None,
+                url: Some("https://a.com/signup".into()),
+            },
+            Request::Emails {
+                url: "https://a.com/".into(),
             },
             Request::Search { q: "".into() },
             Request::Copy {
@@ -541,10 +636,23 @@ mod tests {
             action: CheckAction::Update,
             id: Some("x".into()),
             title: "T".into(),
+            auto: true,
         };
         assert_eq!(
             value(&encode_reply(1, &Ok(check))),
-            json!({"i": 1, "ok": true, "action": "update", "id": "x", "title": "T"})
+            json!({"i": 1, "ok": true, "action": "update", "id": "x", "title": "T", "auto": true})
+        );
+        let emails = Reply::Emails {
+            default: None,
+            emails: vec!["a@b.c".into()],
+        };
+        assert_eq!(
+            value(&encode_reply(2, &Ok(emails))),
+            json!({"i": 2, "ok": true, "default": null, "emails": ["a@b.c"]})
+        );
+        assert_eq!(
+            value(&encode_reply(3, &Ok(Reply::Undo {}))),
+            json!({"i": 3, "ok": true})
         );
     }
 
@@ -579,10 +687,16 @@ mod tests {
                 action: CheckAction::None,
                 id: None,
                 title: "".into(),
+                auto: false,
             },
             Reply::Save { id: "1".into() },
+            Reply::Undo {},
             Reply::Generate {
                 password: Secret::new("xyz"),
+            },
+            Reply::Emails {
+                default: Some("me@home.example".into()),
+                emails: vec!["a@b.c".into(), "d@e.f".into()],
             },
             Reply::Search {
                 items: vec![SearchItem {

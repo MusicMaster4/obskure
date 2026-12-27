@@ -24,10 +24,11 @@ pub async fn change_master(
 pub async fn reset_authenticator_begin(
     app: Shared<'_>,
     password: String,
+    code: String,
 ) -> ApiResult<EnrollmentView> {
     let password = Zeroizing::new(password);
     blocking(&app, move |a| {
-        a.session.reset_authenticator_begin(&password)
+        a.session.reset_authenticator_begin(&password, &code)
     })
     .await
 }

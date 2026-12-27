@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>My account – Shop</title><link rel="stylesheet" href="/style.css">
+<style> body { display: flex; gap: 24px; justify-content: center; align-items: flex-start; padding-top: 40px; } </style></head>
+<body>
+<form id="returning" action="/sites/shop-account.html" method="post">
+  <h2>Returning customer</h2>
+  <label for="login-email">Email</label><input id="login-email" name="email" type="email" autocomplete="username">
+  <label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password">
+  <label><input type="checkbox" name="remember"> Remember me</label>
+  <button type="submit">Sign in</button>
+</form>
+<form id="new" action="/sites/shop-account.html" method="post">
+  <h2>New customer</h2>
+  <label for="reg-email">Email</label><input id="reg-email" name="email" type="email" autocomplete="email">
+  <label for="reg-pass">Password</label><input id="reg-pass" name="password" type="password" autocomplete="new-password">
+  <label for="reg-pass2">Confirm password</label><input id="reg-pass2" name="password2" type="password" autocomplete="new-password">
+  <button type="submit">Create account</button>
+</form>
+</body>
+</html>

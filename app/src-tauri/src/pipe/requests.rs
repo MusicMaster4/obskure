@@ -1,6 +1,7 @@
 //! Answers to the extension's requests. Every address check happens in the vault,
 //! against the item's own addresses; the extension's word is never taken for it.
 
+use super::saves::Saves;
 use super::PipeHost;
 use crate::error::{ApiError, ApiResult};
 use crate::session::Session;
@@ -8,7 +9,7 @@ use obskure_bridge::ops::{
     CheckAction as WireCheck, CopyField as WireCopy, ErrorCode, MatchItem, Reply, Request,
     SearchItem, Secret,
 };
-use obskure_core::{generate_for_site, CheckAction, CopyField};
+use obskure_core::{CheckAction, CopyField};
 
 const MAX_ID: usize = 64;
 
@@ -19,11 +20,16 @@ pub(crate) struct Context<'a> {
     pub ext_on_disk: &'a str,
 }
 
-pub(crate) fn handle(cx: &Context<'_>, request: Request) -> Result<Reply, ErrorCode> {
-    answer(cx, request).map_err(|e| e.bridge())
+/// `saves` are this connection's automatic saves, the only ones it may take back.
+pub(crate) fn handle(
+    cx: &Context<'_>,
+    saves: &mut Saves,
+    request: Request,
+) -> Result<Reply, ErrorCode> {
+    answer(cx, saves, request).map_err(|e| e.bridge())
 }
 
-fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
+fn answer(cx: &Context<'_>, saves: &mut Saves, request: Request) -> ApiResult<Reply> {
     let session = cx.session;
     match request {
         Request::Status => session.with_vault(|v, _| {
@@ -48,28 +54,28 @@ fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
                 .collect();
             Ok(Reply::Match { items })
         }),
-        Request::Fill { id, url } => session.with_vault(|v, _| {
-            let fill = v.fill(&id, &url)?;
+        Request::Fill { id, url } => {
+            let fill = session.fill(&id, &url)?;
             Ok(Reply::Fill {
                 username: fill.username.clone(),
                 password: Secret::new(fill.password()),
                 otp: fill.otp.clone().map(Secret::new),
             })
-        }),
-        Request::Otp { id, url } => session.with_vault(|v, _| {
-            let otp = v.otp_for(&id, &url)?;
+        }
+        Request::Otp { id, url } => {
+            let otp = session.otp_for(&id, &url)?;
             let left_ms = otp.expires_at.saturating_sub(session.env().now());
             Ok(Reply::Otp {
                 code: Secret::new(otp.code),
                 remaining: u32::try_from(left_ms.div_ceil(1000)).unwrap_or(u32::MAX),
             })
-        }),
+        }
         Request::Check {
             url,
             username,
             password,
-        } => session.with_vault(|v, _| {
-            let found = v.check_login(&url, &username, password.expose())?;
+        } => {
+            let found = session.check_login(&url, &username, password.expose())?;
             Ok(Reply::Check {
                 action: match found.action {
                     CheckAction::None => WireCheck::None,
@@ -78,26 +84,50 @@ fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
                 },
                 id: found.id,
                 title: found.title,
+                auto: found.auto,
             })
-        }),
+        }
         Request::Save {
             url,
             title,
             username,
             password,
             id,
+            auto,
         } => {
-            let id =
-                session.save_login(&url, &title, &username, password.expose(), id.as_deref())?;
-            Ok(Reply::Save { id })
-        }
-        Request::Generate { length, symbols } => {
-            if !session.is_unlocked() {
-                return Err(ApiError::LOCKED);
+            let saved = session.save_login(
+                &url,
+                &title,
+                &username,
+                password.expose(),
+                id.as_deref(),
+                auto,
+            )?;
+            if let Some(undo) = saved.undo {
+                saves.add(undo);
             }
-            let generated = generate_for_site(length, symbols)?;
+            Ok(Reply::Save { id: saved.id })
+        }
+        Request::Undo { id } => {
+            let undo = saves.take(&id).ok_or(ApiError::INVALID)?;
+            session.undo(&undo)?;
+            Ok(Reply::Undo {})
+        }
+        Request::Generate {
+            length,
+            symbols,
+            url,
+        } => {
+            let generated = session.generate_for_page(url.as_deref(), length, symbols)?;
             Ok(Reply::Generate {
                 password: Secret::new(generated.value()),
+            })
+        }
+        Request::Emails { url } => {
+            let found = session.emails(&url)?;
+            Ok(Reply::Emails {
+                default: found.default,
+                emails: found.emails,
             })
         }
         Request::Search { q } => session.with_vault(|v, _| {
@@ -120,7 +150,7 @@ fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
                 WireCopy::Password => CopyField::Password,
                 WireCopy::Otp => CopyField::Otp,
             };
-            let seconds = session.copy(&id, field)?;
+            let seconds = session.copy_for_browser(&id, field)?;
             Ok(Reply::Copy { seconds })
         }
         Request::Open { id } => {

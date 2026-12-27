@@ -16,7 +16,7 @@ pub(crate) const PURGE_AFTER: u64 = 30 * DAY;
 const MAX_TEXT: usize = 1024;
 const MAX_URLS: usize = 32;
 const MAX_URL: usize = 2048;
-const MAX_PASSWORD: usize = 4096;
+pub(crate) const MAX_PASSWORD: usize = 4096;
 const MAX_NOTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, Deserialize)]
@@ -39,6 +39,8 @@ pub(crate) struct Entry {
     pub updated_at: u64,
     pub password_updated_at: Option<u64>,
     pub deleted_at: Option<u64>,
+    /// When the browser last saved this item without asking. Any other change clears it.
+    pub auto_saved_at: Option<u64>,
     pub password: Option<Sealed>,
     pub notes: Option<Sealed>,
     pub otp: Option<Sealed>,
@@ -162,7 +164,7 @@ pub(crate) struct CleanInput {
     pub notes: Patch,
 }
 
-fn text(value: &str, what: &'static str) -> Result<String> {
+pub(crate) fn text(value: &str, what: &'static str) -> Result<String> {
     let value = value.trim();
     if value.len() > MAX_TEXT || value.chars().any(char::is_control) {
         return Err(Error::Invalid(what));
@@ -271,6 +273,7 @@ impl Entry {
             updated_at: now,
             password_updated_at: None,
             deleted_at: None,
+            auto_saved_at: None,
             password: None,
             notes: None,
             otp: None,
@@ -359,6 +362,7 @@ impl Entry {
     }
 
     pub(crate) fn apply(&mut self, session: &Session, input: CleanInput, now: u64) -> Result<()> {
+        self.auto_saved_at = None;
         self.kind = input.kind;
         self.title = input.title;
         self.username = input.username;
@@ -378,6 +382,35 @@ impl Entry {
         )?;
         self.otp = seal_patch(session, Field::Otp, &self.id, input.otp, self.otp.take())?;
         self.updated_at = now;
+        Ok(())
+    }
+
+    /// Undoes the last `set_password`, made at `at`: the newest history entry becomes the
+    /// password again when there was one before, otherwise the password goes.
+    pub(crate) fn take_back_password(
+        &mut self,
+        session: &Session,
+        had_password: bool,
+        at: u64,
+    ) -> Result<()> {
+        let previous = match self.history.first() {
+            Some(h) if had_password && h.replaced_at == at => {
+                Some(session.open_str(Field::History, &self.id, &h.password)?)
+            }
+            _ if had_password => return Err(Error::Invalid("undo")),
+            _ => None,
+        };
+        if previous.is_some() {
+            self.history.remove(0);
+        }
+        self.password = None;
+        self.strength = None;
+        self.fingerprint = None;
+        if let Some(p) = previous {
+            self.password = Some(session.seal(Field::Password, &self.id, p.as_bytes())?);
+            self.strength = Some(strength::score(&p));
+            self.fingerprint = Some(session.fingerprint(p.as_bytes()));
+        }
         Ok(())
     }
 
@@ -485,6 +518,35 @@ mod tests {
         assert_eq!(e.reveal_history(&s).unwrap()[0].password(), "pw12");
         let json = serde_json::to_string(&e.reveal_history(&s).unwrap()[0]).unwrap();
         assert_eq!(json, r#"{"password":"pw12","replacedAt":20}"#);
+    }
+
+    #[test]
+    fn a_password_can_be_taken_back() {
+        let s = Session::new().unwrap();
+        let mut e = Entry::new("id".into(), ItemKind::Login, 0);
+        e.set_password(&s, Some("old"), 1).unwrap();
+        e.set_password(&s, Some("new"), 2).unwrap();
+        assert_eq!(
+            e.take_back_password(&s, true, 3),
+            Err(Error::Invalid("undo"))
+        );
+        e.take_back_password(&s, true, 2).unwrap();
+        assert_eq!(e.fingerprint, Some(s.fingerprint(b"old")));
+        assert!(e.history.is_empty());
+        let mut bare = Entry::new("b".into(), ItemKind::Login, 0);
+        bare.set_password(&s, Some("first"), 5).unwrap();
+        bare.take_back_password(&s, false, 5).unwrap();
+        assert!(bare.password.is_none() && bare.strength.is_none() && bare.fingerprint.is_none());
+    }
+
+    #[test]
+    fn owner_edits_clear_the_automatic_mark() {
+        let s = Session::new().unwrap();
+        let mut e = Entry::new("id".into(), ItemKind::Login, 0);
+        e.auto_saved_at = Some(1);
+        let i = input(r#"{"kind":"login","title":"t","username":"u","urls":[],"favorite":false}"#);
+        e.apply(&s, clean(i).unwrap(), 2).unwrap();
+        assert_eq!(e.auto_saved_at, None);
     }
 
     #[test]

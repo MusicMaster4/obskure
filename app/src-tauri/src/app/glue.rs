@@ -1,6 +1,7 @@
 //! Where the session, the pipe and the updater send their news: the window's events
 //! (`Events` in `app/src/lib/api.ts`), the tray, and each other.
 
+use super::recycle::Recycler;
 use super::{tray, window};
 use crate::pipe::{Bridge, BrowserStatus, PipeHost};
 use crate::session::{AppState, Phase, Sink};
@@ -24,6 +25,7 @@ impl Ui {
 pub struct SessionSink {
     pub ui: Ui,
     pub bridge: OnceLock<Arc<Bridge>>,
+    pub recycler: Arc<Recycler>,
 }
 
 impl Sink for SessionSink {
@@ -45,7 +47,9 @@ impl Sink for SessionSink {
         }
     }
 
+    /// The vault is wiped by now: the window follows.
     fn locked(&self) {
+        self.recycler.renew();
         if let Some(bridge) = self.bridge.get() {
             bridge.vault_locked();
         }

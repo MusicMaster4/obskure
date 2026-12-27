@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>X. It's what's happening / X</title><link rel="stylesheet" href="/style.css">
+<style> #layers > div { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(91 112 131 / 0.4); } </style></head>
+<body>
+<div class="card"><h1>Happening now</h1><button id="create" type="button">Create account</button><a href="/sites/x-login.html" role="link">Sign in</a></div>
+<div id="layers"></div>
+<script>
+  // A single-page app: the signup opens in a layer later, one step at a time, in the same document.
+  const layers = document.getElementById("layers");
+  let email = "";
+  function stepOne() {
+    layers.innerHTML = '<div><div class="card" role="dialog" aria-labelledby="t1"><h1 id="t1">Create your account</h1>' +
+      '<label for="name">Name</label><input id="name" name="name" autocomplete="name">' +
+      '<label for="mail">Email</label><input id="mail" name="email" type="email" autocomplete="email">' +
+      '<button id="next" type="button" role="button">Next</button></div></div>';
+    document.getElementById("next").onclick = () => { email = document.getElementById("mail").value; stepTwo(); };
+  }
+  function stepTwo() {
+    layers.innerHTML = '<div><div class="card" role="dialog"><h1>You\'ll need a password</h1><p>Make sure it\'s 8 characters or more.</p>' +
+      '<label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="new-password">' +
+      '<button id="signup" type="button" role="button">Sign up</button></div></div>';
+    document.getElementById("signup").onclick = () => { layers.innerHTML = '<div><div class="card"><h1 id="done">Welcome to X</h1></div></div>'; };
+  }
+  document.getElementById("create").onclick = stepOne;
+</script>
+</body>
+</html>

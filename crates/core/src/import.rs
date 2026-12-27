@@ -42,6 +42,8 @@ pub(crate) struct Row {
     pub input: ItemInput,
     /// When the exporter says the password last changed, epoch ms.
     pub changed_at: Option<u64>,
+    /// Its row in a spreadsheet: the header is row 1.
+    pub number: usize,
 }
 
 #[derive(Default)]
@@ -84,10 +86,12 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<(Source, Vec<Row>)> {
         .collect();
     let (source, columns) = detect(&header)?;
     let mut rows = Vec::new();
+    let mut number = 1;
     while reader
         .read_byte_record(&mut record)
         .map_err(|_| Error::Invalid("csv"))?
     {
+        number += 1;
         if rows.len() >= MAX_ROWS {
             return Err(Error::Invalid("csv rows"));
         }
@@ -99,7 +103,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<(Source, Vec<Row>)> {
                     .map_err(|_| Error::Invalid("csv encoding"))
             })
             .collect::<Result<_>>()?;
-        if let Some(row) = to_row(source, &columns, &fields) {
+        if let Some(row) = to_row(source, &columns, &fields, number) {
             rows.push(row);
         }
     }
@@ -243,7 +247,7 @@ fn clip(s: &str) -> String {
     out
 }
 
-fn to_row(source: Source, c: &Columns, fields: &[Zeroizing<String>]) -> Option<Row> {
+fn to_row(source: Source, c: &Columns, fields: &[Zeroizing<String>], number: usize) -> Option<Row> {
     let title = field(fields, c.title);
     let raw_url = field(fields, c.url);
     let username = field(fields, c.username);
@@ -305,7 +309,11 @@ fn to_row(source: Source, c: &Columns, fields: &[Zeroizing<String>]) -> Option<R
         otp,
         notes: Patch::set(notes),
     };
-    Some(Row { input, changed_at })
+    Some(Row {
+        input,
+        changed_at,
+        number,
+    })
 }
 
 #[cfg(test)]
@@ -441,5 +449,17 @@ mod tests {
         // Short rows are padded with empty fields.
         let (_, rows) = one("name,url,username,password\nonly-a-name\n");
         assert_eq!(rows[0].input.title, "only-a-name");
+    }
+
+    #[test]
+    fn rows_know_their_spreadsheet_number() {
+        let (_, rows) =
+            one("name,url,username,password\na,https://a.com,u,p\n,,,\n\"b\nc\",https://b.com,u,p\nd,,,\n");
+        let numbers: Vec<usize> = rows.iter().map(|r| r.number).collect();
+        assert_eq!(
+            numbers,
+            vec![2, 4, 5],
+            "an empty row is skipped but still counted"
+        );
     }
 }

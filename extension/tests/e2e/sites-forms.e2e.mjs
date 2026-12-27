@@ -2,7 +2,7 @@
 // change pages, and an Instagram style signup. Pages in tests/pages/sites.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { barOn, ITEMS, launch, moonOf, moonsOn, openMenuAt, pick, shown, sleep, until, valueOf, waitValue } from "./support.mjs";
+import { ITEMS, launch, moonOf, moonsOn, openMenuAt, pick, savedOn, shown, sleep, until, valueOf, waitValue } from "./support.mjs";
 
 const { github } = ITEMS;
 const SITE = "https://login.example/sites";
@@ -37,7 +37,7 @@ test("GitHub: sign in, the code page, and changing the password", async () => {
   await page.close();
 });
 
-test("Instagram: the fill enables Log in, and a new password typed there is offered after the form goes away", async () => {
+test("Instagram: the fill enables Log in, and a new login typed there is saved after the form goes away", async () => {
   const page = await open("instagram.html");
   await pick(page, "#ig-user", "jubarte");
   await waitValue(page, "#ig-pass", github.password);
@@ -47,8 +47,8 @@ test("Instagram: the fill enables Log in, and a new password typed there is offe
   await page.fill("#ig-user", "insta_new");
   await page.fill("#ig-pass", "Typed-Insta-5");
   await page.click("#ig-login");
-  const bar = await barOn(page);
-  assert.match(bar.text, /Save login\?.*insta_new/);
+  const bar = await savedOn(page);
+  assert.match(bar.text, /Saved insta_new/);
   await page.close();
 });
 

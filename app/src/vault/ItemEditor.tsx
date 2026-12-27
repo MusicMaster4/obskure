@@ -28,6 +28,8 @@ const titleFromHost = (host: string) => {
 };
 
 const GENERATE = { mode: "random", length: 20, upper: true, digits: true, symbols: true, readable: true, words: 4, separator: "-" } as const;
+/** How long the username has to rest before a password is suggested. */
+const SETTLE_MS = 600;
 
 export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
   const guard = useGuard();
@@ -40,6 +42,10 @@ export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
   // undefined keeps what is stored; the backend never sends it unless asked.
   const [password, setPassword] = useState<string | undefined>(item?.hasPassword ? undefined : "");
   const [showPassword, setShowPassword] = useState(false);
+  // A generated value: typing replaces it whole. Typed by hand: never suggested over.
+  const [suggested, setSuggested] = useState(false);
+  const [ownPassword, setOwnPassword] = useState(false);
+  const [settled, setSettled] = useState("");
   const [otp, setOtp] = useState<string | null | undefined>(item?.hasOtp ? undefined : "");
   const [notes, setNotes] = useState<string | undefined>(item?.hasNotes ? undefined : "");
   const [busy, setBusy] = useState(false);
@@ -54,6 +60,30 @@ export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
   useEffect(() => {
     titleInput.current?.focus();
   }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setSettled(username.trim()), SETTLE_MS);
+    return () => window.clearTimeout(t);
+  }, [username]);
+
+  // A new login with a username and no password gets a strong one, ready to keep.
+  const wantsSuggestion = !item && kind === "login" && !!settled && password === "" && !ownPassword;
+  useEffect(() => {
+    if (!wantsSuggestion) return;
+    let live = true;
+    api.generate({ options: { ...GENERATE } }).then(
+      (g) => {
+        if (!live) return;
+        setPassword(g.value);
+        setSuggested(true);
+        setShowPassword(true);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [wantsSuggestion]);
 
   useEscape(true, onCancel);
   useEffect(() => {
@@ -72,6 +102,7 @@ export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
     try {
       const g = await api.generate({ options: { ...GENERATE } });
       setPassword(g.value);
+      setSuggested(true);
       setShowPassword(true);
     } catch (e) {
       toast.show({ text: errorText(e), tone: "bad" });
@@ -162,7 +193,7 @@ export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
         <div className="erows">
           {kind === "login" && (
             <>
-              <Field label="Username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Email or name" />
+              <Field label="Username" value={username} onChange={(e) => setUsername(e.target.value)} onBlur={() => setSettled(username.trim())} placeholder="Email or name" />
               {password === undefined ? (
                 <Kept label="Password" onChange={() => (setPassword(""), requestAnimationFrame(() => passwordInput.current?.focus()))} changeLabel="Change" />
               ) : (
@@ -172,12 +203,24 @@ export function ItemEditor({ item, onCancel, onSaved }: ItemEditorProps) {
                   type={showPassword ? "text" : "password"}
                   mono
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setSuggested(false);
+                    setOwnPassword(true);
+                  }}
+                  // Selected whole, so typing or pasting replaces the suggestion.
+                  onMouseDown={(e) => {
+                    if (!suggested || document.activeElement === e.currentTarget) return;
+                    e.preventDefault();
+                    e.currentTarget.focus();
+                  }}
+                  onFocus={(e) => suggested && e.currentTarget.select()}
                   end={
                     <>
+                      {suggested && <span className="pw-suggested">Suggested</span>}
                       <IconButton size="sm" icon={showPassword ? "eye-off" : "eye"} label={showPassword ? "Hide" : "Show"} onClick={() => setShowPassword((v) => !v)} />
                       <IconButton size="sm" icon="refresh" label="Generate" onClick={() => void generate()} />
-                      {item?.hasPassword && <IconButton size="sm" icon="restore" label="Keep the current one" onClick={() => (setPassword(undefined), setShowPassword(false))} />}
+                      {item?.hasPassword && <IconButton size="sm" icon="restore" label="Keep the current one" onClick={() => (setPassword(undefined), setShowPassword(false), setSuggested(false))} />}
                     </>
                   }
                 />

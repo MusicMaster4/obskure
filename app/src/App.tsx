@@ -1,14 +1,15 @@
 import { ToastProvider, useReducedMotion } from "@obskure/ui";
 import { useEffect, useState } from "react";
-import type { Phase } from "./lib/api";
+import type { AppState, Phase } from "./lib/api";
 import { GuardProvider } from "./lib/guard";
 import { useAppState } from "./lib/hooks";
 import type { Preview, Screen, Section, Step } from "./lib/nav";
 import { Onboarding } from "./onboarding/Onboarding";
+import { SaveNotice } from "./parts/SaveNotice";
 import { TitleBar } from "./parts/TitleBar";
+import { UpdateBadge } from "./parts/UpdateBadge";
 import { Gate } from "./screens/Gate";
 import { Shell } from "./screens/Shell";
-import { UpdateBadge } from "./parts/UpdateBadge";
 
 export interface Nav {
   screen: Screen;
@@ -17,8 +18,14 @@ export interface Nav {
 
 const OPENING_MS = 760;
 
-export function App({ preview }: { preview?: Preview }) {
-  const state = useAppState();
+interface AppProps {
+  preview?: Preview;
+  /** Read before the first render, so it already shows the right screen. */
+  initial?: AppState | null;
+}
+
+export function App({ preview, initial = null }: AppProps) {
+  const state = useAppState(initial);
   const reduced = useReducedMotion();
   const phase = state?.phase ?? null;
   const [lastPhase, setLastPhase] = useState<Phase | null>(phase);
@@ -61,7 +68,10 @@ export function App({ preview }: { preview?: Preview }) {
     // A new provider on every lock: no toast (an Undo, an item title) outlives the open vault.
     <ToastProvider key={locks}>
       <div className="app">
-        <TitleBar>{shellVisible && <UpdateBadge onOpen={() => setNav({ screen: "settings", section: "updates" })} />}</TitleBar>
+        <TitleBar>
+          {shellVisible && state.saveFailed && <SaveNotice />}
+          {shellVisible && <UpdateBadge onOpen={() => setNav({ screen: "settings", section: "updates" })} />}
+        </TitleBar>
         <main className="stage">{content}</main>
       </div>
     </ToastProvider>

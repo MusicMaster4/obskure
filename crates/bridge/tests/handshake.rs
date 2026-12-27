@@ -242,6 +242,7 @@ fn replies_can_come_out_of_order() {
         .request(&Request::Generate {
             length: Some(24),
             symbols: Some(true),
+            url: None,
         })
         .unwrap();
     server.on_frame(&fa, NOW, &keyring);
@@ -1383,4 +1384,56 @@ fn client_states() {
     );
     let mut c = Client::new("1.0.4", None);
     assert_eq!(c.on_frame(&AppFrame::Offline.to_json()).unwrap().len(), 1);
+}
+
+#[test]
+fn quit_reaches_the_extension_in_every_state() {
+    let keyring = MemKeyring::default();
+    let quits = |s: &mut Server, c: &mut Client| {
+        let out = s.quit();
+        assert!(closed_with(&out, CloseReason::Quit), "{out:?}");
+        assert_eq!(app_frame(&sends(&out)[0]), AppFrame::Quit);
+        let (_, events, replies) = deliver(out, c);
+        assert_eq!(events, vec![ClientEvent::Quit]);
+        assert!(replies.is_empty());
+        assert!(s.is_closed());
+        assert!(s.quit().is_empty(), "once closed, nothing more");
+    };
+    // Before the host header, before hello, unpaired, during a pairing prompt, in session.
+    quits(
+        &mut Server::new(common::config()),
+        &mut Client::new("1.0.4", None),
+    );
+    quits(&mut server(), &mut Client::new("1.0.4", None));
+    let mut s = server();
+    let mut c = Client::new("1.0.4", None);
+    pump(&mut s, &mut c, &keyring, NOW, |c| c.hello().unwrap());
+    quits(&mut s, &mut c);
+    let mut s = server();
+    let mut c = Client::new("1.0.4", None);
+    pump(&mut s, &mut c, &keyring, NOW, |c| c.hello().unwrap());
+    pump(&mut s, &mut c, &keyring, NOW, |c| c.pair().unwrap());
+    let out = s.quit();
+    assert!(
+        matches!(
+            out[..],
+            [
+                Output::Send(_),
+                Output::PairingClosed,
+                Output::Close(CloseReason::Quit)
+            ]
+        ),
+        "the prompt goes too: {out:?}"
+    );
+    let (mut s, mut c, _, _) = session();
+    quits(&mut s, &mut c);
+    // While locked as well.
+    let locked = MemKeyring {
+        locked: true,
+        ..Default::default()
+    };
+    let mut s = server();
+    let mut c = Client::new("1.0.4", None);
+    pump(&mut s, &mut c, &locked, NOW, |c| c.hello().unwrap());
+    quits(&mut s, &mut c);
 }

@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use windows::core::{HRESULT, HSTRING};
 use windows::Win32::Foundation::{
     NTE_BAD_DATA, NTE_BAD_KEY, NTE_BAD_KEYSET, NTE_INVALID_PARAMETER, NTE_NO_KEY,
+    TBS_E_SERVICE_DISABLED, TBS_E_TPM_NOT_FOUND,
 };
 use windows::Win32::Security::Cryptography::{
     NCryptCreatePersistedKey, NCryptDecrypt, NCryptDeleteKey, NCryptEncrypt, NCryptExportKey,
@@ -19,6 +20,9 @@ use windows::Win32::Security::Cryptography::{
     NCRYPT_EXPORT_POLICY_PROPERTY, NCRYPT_FLAGS, NCRYPT_HANDLE, NCRYPT_KEY_HANDLE,
     NCRYPT_KEY_USAGE_PROPERTY, NCRYPT_LENGTH_PROPERTY, NCRYPT_PAD_OAEP_FLAG, NCRYPT_PROV_HANDLE,
     NCRYPT_SILENT_FLAG,
+};
+use windows::Win32::System::TpmBaseServices::{
+    Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_20,
 };
 use zeroize::Zeroizing;
 
@@ -169,6 +173,30 @@ fn not_here(code: HRESULT) -> bool {
         || [TPM_RC_VALUE, TPM_RC_SIZE].contains(&(code.0 & !TPM_RC_NUMBER_BITS))
 }
 
+/// Whether this computer has a TPM the platform provider can use, a TPM 2.0. Only a clear
+/// answer counts as none: no TPM, a TPM 1.2, or TPM services turned off. Any other error
+/// (a service still starting, say) means there is one, to be tried again later.
+pub fn present() -> bool {
+    let mut info = TPM_DEVICE_INFO::default();
+    // SAFETY: `info` is a TPM_DEVICE_INFO and the size says so.
+    let code = unsafe {
+        Tbsi_GetDeviceInfo(
+            std::mem::size_of::<TPM_DEVICE_INFO>() as u32,
+            (&mut info as *mut TPM_DEVICE_INFO).cast(),
+        )
+    };
+    usable(code, info.tpmVersion)
+}
+
+fn usable(code: u32, version: u32) -> bool {
+    const SUCCESS: u32 = 0;
+    match code {
+        SUCCESS => version == TPM_VERSION_20,
+        c if c == TBS_E_TPM_NOT_FOUND.0 as u32 || c == TBS_E_SERVICE_DISABLED.0 as u32 => false,
+        _ => true,
+    }
+}
+
 /// A TPM key, opened once and used for the life of the process.
 pub struct TpmDevice {
     // NCrypt handles may be used from any thread; the lock keeps TPM calls one at a time.
@@ -217,11 +245,6 @@ impl TpmDevice {
         // NCRYPT_SILENT_FLAG here.
         unsafe { NCryptDeleteKey(raw, 0) }?;
         Ok(true)
-    }
-
-    /// True when the platform provider opens, which needs a TPM 2.0.
-    pub fn available() -> bool {
-        provider().is_ok()
     }
 
     fn encrypt(&self, plain: &[u8]) -> windows::core::Result<Vec<u8>> {
@@ -302,7 +325,7 @@ mod tests {
     /// Runs on this computer's TPM with a key of its own, deleted at the end.
     #[test]
     fn seal_unseal_on_this_tpm() {
-        if !TpmDevice::available() {
+        if !present() {
             eprintln!("no TPM: skipped");
             return;
         }
@@ -368,6 +391,16 @@ mod tests {
         // TPM_RC_LOCKOUT and a TBS error are a busy TPM, not a foreign blob.
         assert!(!not_here(HRESULT(0x8028_0921_u32 as i32)));
         assert!(!not_here(HRESULT(0x8028_4001_u32 as i32)));
+    }
+
+    #[test]
+    fn only_a_clear_answer_means_no_tpm() {
+        assert!(usable(0, TPM_VERSION_20));
+        assert!(!usable(0, 1), "a TPM 1.2 cannot hold the key");
+        assert!(!usable(TBS_E_TPM_NOT_FOUND.0 as u32, 0));
+        assert!(!usable(TBS_E_SERVICE_DISABLED.0 as u32, 0));
+        assert!(usable(0x8028_400B, 0), "service still starting: try later");
+        assert!(usable(0x8028_4001, 0), "internal error: try later");
     }
 
     fn rand4() -> [u8; 4] {

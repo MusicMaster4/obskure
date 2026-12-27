@@ -13,22 +13,22 @@ use crate::totp::Totp;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-const T0: u64 = 1_798_329_600_000;
-const PW: &str = "glacier umbrella turnip cobalt meadow";
-const PW2: &str = "harbor fennel mosaic ember quill";
+pub(super) const T0: u64 = 1_798_329_600_000;
+pub(super) const PW: &str = "glacier umbrella turnip cobalt meadow";
+pub(super) const PW2: &str = "harbor fennel mosaic ember quill";
 
-struct Fixture {
-    dir: TempDir,
-    clock: Arc<ManualClock>,
+pub(super) struct Fixture {
+    pub(super) dir: TempDir,
+    pub(super) clock: Arc<ManualClock>,
     device: Arc<MemoryDevice>,
-    env: Env,
-    phone: Totp,
-    recovery: String,
-    path: PathBuf,
+    pub(super) env: Env,
+    pub(super) phone: Totp,
+    pub(super) recovery: String,
+    pub(super) path: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> (Fixture, Vault) {
+    pub(super) fn new() -> (Fixture, Vault) {
         let dir = TempDir::new();
         let clock = Arc::new(ManualClock::new(T0));
         let device = Arc::new(MemoryDevice::new("this-pc"));
@@ -56,20 +56,20 @@ impl Fixture {
         )
     }
 
-    fn next_code(&self) -> String {
+    pub(super) fn next_code(&self) -> String {
         self.clock.advance(30_000);
         self.phone.code(self.clock.now_ms())
     }
 
-    fn locked(&self) -> LockedVault {
+    pub(super) fn locked(&self) -> LockedVault {
         LockedVault::open(&self.env, &self.path).unwrap()
     }
 
-    fn unlock(&self) -> Vault {
+    pub(super) fn unlock(&self) -> Vault {
         self.unlock_with(PW)
     }
 
-    fn unlock_with(&self, password: &str) -> Vault {
+    pub(super) fn unlock_with(&self, password: &str) -> Vault {
         self.locked()
             .unlock(password)
             .unwrap()
@@ -78,26 +78,26 @@ impl Fixture {
     }
 
     /// Same computer, fresh wrong-password counter.
-    fn fresh_env(&self) -> Env {
+    pub(super) fn fresh_env(&self) -> Env {
         Env::new(self.device.clone(), self.clock.clone())
     }
 
-    fn other_computer(&self) -> Env {
+    pub(super) fn other_computer(&self) -> Env {
         Env::new(Arc::new(MemoryDevice::new("laptop")), self.clock.clone())
     }
 
-    fn file(&self) -> Vec<u8> {
+    pub(super) fn file(&self) -> Vec<u8> {
         std::fs::read(&self.path).unwrap()
     }
 
-    fn backups(&self) -> usize {
+    pub(super) fn backups(&self) -> usize {
         std::fs::read_dir(self.dir.join("backups"))
             .map(|d| d.count())
             .unwrap_or(0)
     }
 }
 
-fn login(title: &str, url: &str, username: &str, password: &str) -> ItemInput {
+pub(super) fn login(title: &str, url: &str, username: &str, password: &str) -> ItemInput {
     ItemInput {
         id: None,
         kind: ItemKind::Login,
@@ -762,7 +762,11 @@ fn restore_on_another_computer() {
         .unwrap()
         .header;
     assert_eq!(after.vault_id.0, before.vault_id.0);
-    assert_ne!(after.kdf.salt.0, before.kdf.salt.0);
+    assert_eq!(
+        after.kdf.salt.0, before.kdf.salt.0,
+        "the password did not change"
+    );
+    assert_ne!(after.nonce.0, before.nonce.0);
     assert_eq!(after.device_slot().id, "laptop");
     // The laptop opens it with password and the new phone; this computer no longer can.
     let locked = LockedVault::open(&laptop, &dest).unwrap();
@@ -786,6 +790,51 @@ fn restore_on_another_computer() {
         .is_ok());
     // The original file is untouched.
     assert!(!f.locked().needs_recovery());
+}
+
+/// Restoring keeps the backups: they open with the same password and recovery key, and
+/// they may be all that is left of newer changes.
+#[test]
+fn restoring_keeps_the_backups() {
+    let (f, mut vault) = Fixture::new();
+    vault
+        .save_item(login("A", "https://a.com", "me", "pw"))
+        .unwrap();
+    vault
+        .save_item(login("B", "https://b.com", "me", "pw"))
+        .unwrap();
+    drop(vault);
+    let kept = f.backups();
+    assert!(kept > 0);
+    let restore = f.locked().recover(PW, &f.recovery).unwrap();
+    let new_phone = Totp::parse(&restore.enrollment().uri()).unwrap();
+    f.clock.advance(30_000);
+    let mut vault = restore
+        .confirm(&new_phone.code(f.clock.now_ms()), &f.path)
+        .unwrap();
+    vault
+        .save_item(login("C", "https://c.com", "me", "pw"))
+        .unwrap();
+    drop(vault);
+    f.clock.advance(30_000);
+    let mut vault = f
+        .locked()
+        .unlock(PW)
+        .unwrap()
+        .verify_code(&new_phone.code(f.clock.now_ms()))
+        .unwrap();
+    vault
+        .save_item(login("D", "https://d.com", "me", "pw"))
+        .unwrap();
+    assert!(
+        f.backups() >= kept + 2,
+        "older backups survive the restore, the unlock and the saves after it"
+    );
+    // A real key change still retires them all.
+    vault
+        .change_master(PW, PW2, &new_phone.code(f.clock.now_ms() + 30_000))
+        .unwrap();
+    assert_eq!(f.backups(), 0);
 }
 
 #[test]
@@ -819,10 +868,19 @@ fn reset_authenticator() {
         Some(Error::Expired)
     );
     assert_eq!(
-        vault.reset_authenticator_begin("wrong").err(),
+        vault
+            .reset_authenticator_begin("wrong", &f.next_code())
+            .err(),
         Some(Error::WrongPassword)
     );
-    let new_phone = Totp::parse(&vault.reset_authenticator_begin(PW).unwrap().uri()).unwrap();
+    assert_eq!(
+        vault.reset_authenticator_begin(PW, "000000").err(),
+        Some(Error::WrongCode { left: Some(4) }),
+        "the current authenticator is needed too"
+    );
+    let code = f.next_code();
+    let new_phone =
+        Totp::parse(&vault.reset_authenticator_begin(PW, &code).unwrap().uri()).unwrap();
     assert_eq!(
         vault.reset_authenticator_confirm("000000").err(),
         Some(Error::WrongCode { left: None })
@@ -844,6 +902,23 @@ fn reset_authenticator() {
         .unwrap()
         .verify_code(&new_phone.code(f.clock.now_ms()))
         .is_ok());
+}
+
+/// The old phone ran ahead of the clock and spent the next step; the new phone, set up in
+/// the same step, must still work for that next step.
+#[test]
+fn a_new_authenticator_is_not_held_back_by_the_old_one() {
+    let (f, mut vault) = Fixture::new();
+    f.clock.advance(30_000);
+    let ahead = f.phone.code(f.clock.now_ms() + 30_000);
+    let new_phone =
+        Totp::parse(&vault.reset_authenticator_begin(PW, &ahead).unwrap().uri()).unwrap();
+    vault
+        .reset_authenticator_confirm(&new_phone.code(f.clock.now_ms()))
+        .unwrap();
+    vault
+        .confirm_code(&new_phone.code(f.clock.now_ms() + 30_000))
+        .unwrap();
 }
 
 #[test]
@@ -1121,7 +1196,7 @@ fn bridge_requests() {
     );
     assert_eq!(
         serde_json::to_string(&check).unwrap(),
-        r#"{"action":"save","title":"github.com"}"#
+        r#"{"action":"save","title":"github.com","auto":true}"#
     );
 
     let id = vault
@@ -1131,15 +1206,24 @@ fn bridge_requests() {
             "new-user",
             "pw4",
             None,
+            false,
         )
-        .unwrap();
+        .unwrap()
+        .id;
     let saved = vault.item(&id).unwrap();
     assert_eq!(
         (saved.title.as_str(), saved.urls.clone()),
         ("example.com", vec!["https://www.example.com".to_string()])
     );
     vault
-        .save_login("https://github.com/", "ignored", "", "pw5", Some(&gh.id))
+        .save_login(
+            "https://github.com/",
+            "ignored",
+            "",
+            "pw5",
+            Some(&gh.id),
+            false,
+        )
         .unwrap();
     f.clock.advance(1000);
     assert_eq!(
@@ -1152,7 +1236,7 @@ fn bridge_requests() {
     assert_eq!(vault.item(&gh.id).unwrap().history_count, 1);
     assert_eq!(
         vault
-            .save_login("https://evil.example/", "", "me", "x", Some(&gh.id))
+            .save_login("https://evil.example/", "", "me", "x", Some(&gh.id), false)
             .err(),
         Some(Error::Mismatch)
     );
@@ -1222,7 +1306,7 @@ fn import_with_duplicates() {
     assert_eq!(preview.source, "Chrome");
     assert_eq!(
         serde_json::to_string(&preview).unwrap(),
-        r#"{"file":"export.csv","source":"Chrome","total":5,"fresh":2,"duplicates":3}"#
+        r#"{"file":"export.csv","source":"Chrome","total":5,"fresh":2,"duplicates":3,"skipped":[]}"#
     );
     assert_eq!(vault.import_commit(plan).unwrap(), 2);
     assert_eq!(vault.count(), 3);
@@ -1328,11 +1412,36 @@ fn import_never_drops_a_row_silently() {
     let plan = vault.import_prepare(csv.as_bytes()).unwrap();
     assert_eq!(plan.preview("x").total, 1);
     assert_eq!(vault.import_commit(plan).unwrap(), 1);
-    // A row no item can hold stops the import instead of vanishing from it.
-    let csv = "name,url,username,password\nA,https://b.com,me,pw2\n,,,lonely password\n";
-    assert_eq!(
-        vault.import_prepare(csv.as_bytes()).err(),
-        Some(Error::Invalid("csv row"))
+    // A row no item can hold is named, and the rest still imports.
+    let huge = "x".repeat(5000);
+    let csv = format!(
+        "name,url,username,password\nA,https://b.com,me,pw2\n,,,lonely password\nBig,https://c.com,me,{huge}\n"
     );
-    assert_eq!(vault.count(), 1);
+    let plan = vault.import_prepare(csv.as_bytes()).unwrap();
+    let preview = plan.preview("x");
+    assert_eq!(
+        preview.skipped,
+        vec!["Row 3".to_string(), "Big".to_string()]
+    );
+    assert_eq!(
+        (preview.total, preview.fresh, preview.duplicates),
+        (3, 1, 0)
+    );
+    assert_eq!(
+        serde_json::to_value(&preview).unwrap()["skipped"],
+        serde_json::json!(["Row 3", "Big"])
+    );
+    assert_eq!(vault.import_commit(plan).unwrap(), 1);
+    assert_eq!(vault.count(), 2);
+    // Long titles are cut, and a file of bad rows lists a hundred of them.
+    let mut csv = String::from("name,url,username,password\n");
+    for n in 0..150 {
+        csv.push_str(&format!("{}{n},,,{huge}\n", "T".repeat(100)));
+    }
+    let preview = vault.import_prepare(csv.as_bytes()).unwrap().preview("x");
+    assert_eq!(
+        (preview.total, preview.fresh, preview.skipped.len()),
+        (150, 0, 100)
+    );
+    assert!(preview.skipped.iter().all(|n| n.chars().count() == 60));
 }

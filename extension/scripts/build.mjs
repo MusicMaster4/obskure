@@ -69,6 +69,9 @@ function manifest() {
         run_at: "document_idle",
       },
     ],
+    commands: {
+      fill: { suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" }, description: "Fill a login, or sign up with a strong password" },
+    },
     permissions: ["nativeMessaging", "storage", "alarms"],
     content_security_policy: { extension_pages: CSP },
     externally_connectable: { ids: [] },

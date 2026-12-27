@@ -1,6 +1,8 @@
-import { Icon, type IconName } from "@obskure/ui";
-import { useEffect, useState } from "react";
+import { Icon, useToast, type IconName } from "@obskure/ui";
+import { useCallback, useEffect, useState } from "react";
 import { api, type AppState, type Settings as SettingsData } from "../lib/api";
+import { Cancelled, errorText } from "../lib/errors";
+import { useGuard } from "../lib/guard";
 import type { Section } from "../lib/nav";
 import { BackupSection } from "./BackupSection";
 import { BrowserSection } from "./BrowserSection";
@@ -22,11 +24,21 @@ interface SettingsProps {
   onDeleted: () => void;
 }
 
+/** Rejects with `Cancelled` when the code prompt is closed. The shown value goes back either way. */
 export type Patch = (patch: Partial<SettingsData>) => Promise<void>;
+
+/** A toast for a setting that did not save. Closing the code prompt is not an error. */
+export function useSettingError(): (e: unknown) => void {
+  const toast = useToast();
+  return useCallback((e: unknown) => {
+    if (!(e instanceof Cancelled)) toast.show({ text: errorText(e), tone: "bad" });
+  }, [toast]);
+}
 
 export function Settings({ state, section, onSection, onDeleted }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const guard = useGuard();
 
   useEffect(() => {
     api.getSettings().then(setSettings, setError);
@@ -36,7 +48,7 @@ export function Settings({ state, section, onSection, onDeleted }: SettingsProps
     const before = settings;
     if (settings) setSettings({ ...settings, ...p });
     try {
-      setSettings(await api.setSettings({ patch: p }));
+      setSettings(await guard(() => api.setSettings({ patch: p }), "Needed to change this setting."));
     } catch (e) {
       setSettings(before);
       throw e;

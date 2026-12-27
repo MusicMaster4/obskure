@@ -15,6 +15,10 @@ export interface Group {
   key: Element | Document | ShadowRoot;
   kind: GroupKind;
   fields: Field[];
+  /** A signup sure enough to offer an address and a password by itself. */
+  sure: boolean;
+  /** Fields that take an email address: the main one first, then confirmations. */
+  emails: HTMLInputElement[];
 }
 
 const SKIP_TYPES = new Set([
@@ -62,7 +66,7 @@ export function parentOf(el: Element): Element | null {
 
 const BUTTONS = 'button, input[type="submit"], input[type="button"], [role="button"]';
 
-function looksLikeSubmit(b: Element): boolean {
+export function looksLikeSubmit(b: Element): boolean {
   if ((b.getAttribute("type") ?? "").toLowerCase() === "submit") return true;
   const label = normalize(`${b.textContent ?? ""} ${b.getAttribute("aria-label") ?? ""} ${(b as HTMLInputElement).value ?? ""}`);
   return has(LOGIN, label) || has(NEXT, label) || has(SIGNUP, label) || has(CHANGE, label) || /\b(submit|save|salvar|guardar|enviar|send|ok|go)\b/.test(label);
@@ -133,6 +137,51 @@ function groupText(key: Element | Document | ShadowRoot): string {
   return parts.join(" ").slice(0, 3000);
 }
 
+const labelOf = (b: Element) => `${b.textContent ?? ""} ${b.getAttribute("aria-label") ?? ""} ${(b as HTMLInputElement).value ?? ""}`.slice(0, 120);
+
+const isSubmitType = (b: Element) =>
+  b instanceof HTMLButtonElement ? b.type === "submit" : b instanceof HTMLInputElement && (b.type === "submit" || b.type === "image");
+
+/**
+ * What the group says about itself: its headings and its main button, its
+ * checkboxes and links. A "Log in" toggle beside a signup form is not its main button.
+ */
+function ownText(key: Element | Document | ShadowRoot, heading: Element | null) {
+  const scope = key instanceof Document ? key.body : key;
+  const out = { own: "", checks: "", links: "", aside: false, main: false };
+  if (!scope) return out;
+  const own = [...scope.querySelectorAll("h1, h2, h3, legend")].slice(0, 6).map(labelOf);
+  const buttons = [...scope.querySelectorAll(BUTTONS)].slice(0, 30);
+  const main = buttons.find(isSubmitType) ?? buttons.find(looksLikeSubmit);
+  if (main) own.push(labelOf(main));
+  const checks: string[] = [];
+  for (const c of scope.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+    checks.push([...(c.labels ?? [])].map((l) => l.textContent ?? "").join(" "), c.getAttribute("aria-label") ?? "", c.name);
+    if (checks.length > 12) break;
+  }
+  const links = [...scope.querySelectorAll("a")].slice(0, 20).map(labelOf);
+  out.own = own.join(" ").slice(0, 1500);
+  out.checks = checks.join(" ").slice(0, 1500);
+  out.links = links.join(" ").slice(0, 1500);
+  out.aside = key instanceof Element && key.closest("footer, nav, aside, [role=contentinfo], [role=navigation]") !== null;
+  out.main = key instanceof Element && (key.closest("dialog, [role=dialog], [aria-modal=true]") !== null || (heading !== null && key.contains(heading)));
+  return out;
+}
+
+function pageText(): string {
+  return `${document.title} ${location.pathname} ${document.querySelector("h1")?.textContent ?? ""}`.slice(0, 600);
+}
+
+/**
+ * Which inputs can be seen, as a string. A modal shown by a class or a style
+ * change causes no mutation we watch, so the tick compares this instead.
+ */
+export function shownInputs(roots: ShadowRoot[]): string {
+  let out = "";
+  for (const el of inputsIn([document, ...roots.filter((r) => r.host.isConnected)])) out += el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? "1" : "0";
+  return out;
+}
+
 /** `roots` are the open shadow roots to look in besides the document. */
 export function scan(roots: ShadowRoot[]): Group[] {
   const inputs = inputsIn([document, ...roots.filter((r) => r.host.isConnected)]);
@@ -144,12 +193,14 @@ export function scan(roots: ShadowRoot[]): Group[] {
     else byKey.set(key, [el]);
   }
   const groups: Group[] = [];
+  const page = pageText();
+  const heading = document.querySelector("h1");
   for (const [key, els] of byKey) {
     const textarea = key instanceof Element && [...key.querySelectorAll("textarea")].some(looksVisible);
-    const { kind, roles } = classify({ fields: els.map(describe), text: groupText(key), textarea });
+    const { kind, roles, sure, emails } = classify({ fields: els.map(describe), text: groupText(key), textarea, page, ...ownText(key, heading) });
     if (!kind) continue;
     const fields = els.flatMap((el, i) => (roles[i] ? [{ el, role: roles[i]! }] : []));
-    if (fields.length) groups.push({ key, kind, fields });
+    if (fields.length) groups.push({ key, kind, fields, sure, emails: emails.map((i) => els[i]!) });
   }
   return groups;
 }

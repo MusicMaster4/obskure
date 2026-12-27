@@ -65,14 +65,16 @@ impl LockedVault {
 
     /// Opens the recovery slot with the master password and the recovery key,
     /// on any computer. Throttled. A new authenticator must be set up before
-    /// the vault opens, and every key is replaced when it does.
+    /// the vault opens, and the vault key, the device secret and every slot are
+    /// replaced when it does. The salt stays with the password.
     pub fn recover(&self, password: &str, recovery_key: &str) -> Result<Restore> {
         let key = RecoveryKey::parse(recovery_key)?;
         let vk = self
             .env
             .attempt(|| slots::open_recovery_slot(&self.file.header, password, &key))?;
         let core = Core::open(self.env.clone(), self.path.clone(), self.file.clone(), vk)?;
-        let fresh = Fresh::derive(password, kdf::for_rotation(&self.kdf()))?;
+        let salt = self.file.header.kdf.salt.0;
+        let fresh = Fresh::with_salt(password, salt, kdf::for_rotation(&self.kdf()))?;
         Restore::new(core, fresh, key)
     }
 }

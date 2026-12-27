@@ -24,6 +24,10 @@ export interface AppState {
   retryAt: number | null;
   /** The vault belongs to another computer: only the recovery key opens it. */
   needsRecovery: boolean;
+  /** Changes are not reaching the disk (full, read-only or held open). Clears itself when a save works. */
+  saveFailed: boolean;
+  /** Set when the app locked itself because a browser asked for many logins in a short time. */
+  lockedByGuard: boolean;
 }
 
 export type ErrorCode =
@@ -162,6 +166,16 @@ export interface ImportPreview {
   total: number;
   fresh: number;
   duplicates: number;
+  /** Rows that cannot be stored, as their title or "Row 12". The rest still imports. */
+  skipped: string[];
+}
+
+/** A password Obskure generated, kept for 30 days so it cannot get lost. */
+export interface GeneratedEntry {
+  id: string;
+  /** Site it was made for. "" when made in the app. */
+  host: string;
+  createdAt: number;
 }
 
 export interface Settings {
@@ -173,6 +187,10 @@ export interface Settings {
   clipboardSeconds: number;
   /** Fill on page load, exact address only. */
   autofill: boolean;
+  /** Save new logins from the browser without asking. */
+  autoSave: boolean;
+  /** Offered when signing up somewhere. "" when not set. */
+  defaultEmail: string;
   launchAtLogin: boolean;
   autoUpdate: boolean;
 }
@@ -239,8 +257,14 @@ export interface Api {
   revealHistory(a: { id: string }): Promise<HistoryEntry[]>;
   otp(a: { id: string }): Promise<Otp>;
   copy(a: { id: string; field: CopyField }): Promise<void>;
-  /** For generated values. Same clearing rules. */
+  /** For generated values. Same clearing rules. Also kept in the recent passwords. */
   copyText(a: { value: string }): Promise<void>;
+  /** Newest first, at most 50. */
+  listGenerated(): Promise<GeneratedEntry[]>;
+  /** May ask for the code again, like `reveal`. */
+  revealGenerated(a: { id: string }): Promise<string>;
+  copyGenerated(a: { id: string }): Promise<void>;
+  clearGenerated(): Promise<void>;
   saveItem(a: { item: ItemInput }): Promise<ItemSummary>;
   deleteItem(a: { id: string }): Promise<void>;
   restoreItem(a: { id: string }): Promise<void>;
@@ -257,9 +281,11 @@ export interface Api {
   exportBackup(): Promise<boolean>;
 
   getSettings(): Promise<Settings>;
+  /** Rejects with `code_required` when `codeForSecrets` gets less strict. */
   setSettings(a: { patch: Partial<Settings> }): Promise<Settings>;
   changeMaster(a: { current: string; next: string; code: string }): Promise<void>;
-  resetAuthenticatorBegin(a: { password: string }): Promise<Enrollment>;
+  /** `code` is from the current authenticator. Without the phone, recovery is the way. */
+  resetAuthenticatorBegin(a: { password: string; code: string }): Promise<Enrollment>;
   resetAuthenticatorConfirm(a: { code: string }): Promise<void>;
   /** Replaces the recovery key. The old one stops working. */
   newRecoveryKey(a: { password: string; code: string }): Promise<{ groups: string[] }>;

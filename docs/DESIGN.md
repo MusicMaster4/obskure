@@ -82,7 +82,7 @@ Full window, moon at the side, one thing per step, moon grows with each step.
 
 Popup 372 x 520, same tokens. Top: current site and its logins, one click fills. Below: search. Bottom row: generator, lock (moon). Locked: moon and "Unlock". Unpaired: "Connect", then the code.
 
-In the page: a 16px moon at the right end of a login field, and a small menu in a closed shadow root. It has to look right on white pages and dark ones.
+In the page: a 16px moon at the right end of a login field, a small menu, and a bar in the top right corner that says "Saved" with "Undo", asks "Save login?" or "Update password?", or offers "Use default email" on a signup page. One bar at a time. Everything lives in a closed shadow root. It has to look right on white pages and dark ones.
 
 ## Quality floor
 

@@ -17,7 +17,7 @@
 1. **Stolen files.** Someone copies the vault, the backups, the whole disk. They get ciphertext that needs a 256-bit secret they do not have. Knowing the master password is not enough.
 2. **Known master password.** Shoulder surfing, a keylogger, reuse. Without this computer's TPM or the recovery key, the vault stays closed. In front of this computer, the app still asks for the authenticator code.
 3. **Hostile web pages.** A page only ever receives the login saved for its own address, after the app itself checked the address.
-4. **Other programs on this computer, without admin rights.** They cannot replace the app or the extension (Program Files), read the vault process memory (process DACL), capture the window (content protection), or talk to the app as if they were the extension (pairing).
+4. **Other programs on this computer, without admin rights.** They cannot replace the app or the extension (Program Files), read the memory of the app or of the processes that draw its window (process DACLs), or capture the window (content protection). Nothing of the master password or a shown secret outlives locking, because locking ends those processes.
 
 ## What it cannot defend against
 
@@ -36,7 +36,7 @@ payload        XChaCha20-Poly1305(VK, nonce24, padded JSON, aad = exact header b
 ```
 
 - `VK`: random 256-bit vault key. Every save uses a fresh random nonce.
-- `device_secret`: random 256 bits, sealed by a non-exportable RSA-2048 key in the TPM (`Microsoft Platform Crypto Provider`, OAEP-SHA256). If there is no usable TPM, sealed with DPAPI (user scope, extra entropy) and the UI says "Windows" instead of "TPM".
+- `device_secret`: random 256 bits, sealed by a non-exportable RSA-2048 key in the TPM (`Microsoft Platform Crypto Provider`, OAEP-SHA256). If the computer has no TPM, sealed with DPAPI (user scope) and the UI says "Windows" instead of "TPM". A TPM that is only busy never causes a silent downgrade: a vault sealed by the TPM waits for the TPM.
 - `recovery_key`: random 160 bits, shown once as 8 groups of 4 Crockford base32 characters. Opens the vault on any computer together with the master password. Kept inside the encrypted payload so the recovery slot can be rebuilt when the password changes.
 - Changing the master password, the recovery key or restoring rotates `VK`, the salt and every slot.
 - KDF parameters from a file are rejected below m=64 MiB, t=2, p=1 and above m=1 GiB, t=16, p=16.
@@ -56,9 +56,9 @@ Header: `{ v, vault_id, kdf: {alg, m, t, p, salt}, slots: [{type: "device", id, 
 
 Writes are atomic: write a temp file in the same folder, flush, verify by reopening and decrypting, then replace. Before each replace the previous file is copied to `backups\`, keeping the newest 20 and one per day for 30 days.
 
-Payload: `{ items, totp: {secret, last_step}, recovery_key, pairings, settings, created_at, updated_at }`.
+Payload: `{ items, totp: {secret, last_step}, recovery_key, pairings, settings, generated: [{id, host, password, created_at}], created_at, updated_at }`. Fields added later open with defaults in older vaults.
 
-Item: `{ id, kind: "login"|"note", title, username, password, urls, totp, notes, favorite, created_at, updated_at, password_updated_at, deleted_at, history: [{password, replaced_at}] }`. History keeps 10. Deleted items are purged after 30 days.
+Item: `{ id, kind: "login"|"note", title, username, password, urls, totp, notes, favorite, created_at, updated_at, password_updated_at, deleted_at, auto_saved_at, history: [{password, replaced_at}] }`. History keeps 10. Deleted items are purged after 30 days.
 
 `%APPDATA%\Obskure\settings.json` holds only what is needed while locked and is not sensitive: `launchAtLogin`, `autoUpdate`. Everything security relevant lives in the payload, where nothing else can change it.
 
@@ -66,7 +66,8 @@ Item: `{ id, kind: "login"|"note", title, username, password, urls, totp, notes,
 
 1. `unlock(password)`: Argon2id, unseal the device secret, unwrap, decrypt into the locked-memory store. Phase becomes `code`. The UI learns nothing about the items yet.
 2. `verify_code(code)`: RFC 6238, SHA-1, 6 digits, 30 s, one step of drift either way, constant time, each step usable once (`last_step` is saved). Five wrong codes return to step 1. The `code` phase expires after 2 minutes.
-3. Failed passwords beyond 5 wait 5, 15, 60, then 300 seconds.
+3. Failed passwords and codes count together. Beyond 5 they wait 5, 15, 60, then 300 seconds. Only a completed unlock clears the count.
+4. If `last_step` cannot be written (disk full, file held open), the vault still opens, keeps the step in memory and reports `saveFailed`. Nobody is kept out of their passwords by a disk.
 
 Lost phone or new computer: `recover_begin(path?, password, recoveryKey)` opens the recovery slot, then a new authenticator must be set up before the vault opens. The device slot is rebuilt for the current machine.
 
@@ -79,7 +80,10 @@ Lost phone or new computer: `recover_begin(path?, password, recoveryKey)` opens 
 ## Process hardening (release builds)
 
 - Clear `WEBVIEW2_*` environment variables before the WebView starts, so nothing can switch on remote debugging. Refuse to start the WebView if a WebView2 policy key adds browser arguments.
-- Process DACL denies `PROCESS_VM_READ`, `VM_WRITE`, `VM_OPERATION`, `CREATE_THREAD`, `DUP_HANDLE` to other processes of the same user. Mitigation policies: no remote images, no legacy extension points. `SetDefaultDllDirectories` to system and app folder.
+- **The window dies with the lock.** Locking destroys the WebView and waits for its processes to end, then builds a fresh one for the lock screen (or none while in the tray). The renderer is the one place the master password and shown secrets pass through that we cannot wipe.
+- Every WebView2 process gets the same DACL as the app as soon as it exists, before anything can be typed.
+- A crash leaves no dump: a panic ends the process at once, the app is excluded from Windows Error Reporting, and its key pages are registered as excluded memory.
+- Process DACL denies `PROCESS_VM_READ`, `VM_WRITE`, `VM_OPERATION`, `CREATE_THREAD`, `DUP_HANDLE`, `WRITE_DAC` and `WRITE_OWNER` to other processes of the same user, and the thread rights that would get around it. Mitigation policies: no remote images, no legacy extension points. `SetDefaultDllDirectories` to system and app folder.
 - Window is excluded from screen capture. DevTools and the context menu are off.
 - WebView: incognito, strict CSP (`default-src 'none'`), navigation handler that blocks everything but the app origin, and a dead proxy so the renderer could not reach the network even if something asked it to.
 - Clipboard: written from Rust with the "exclude from history", "exclude from cloud" and "exclude from monitors" formats, cleared after `clipboardSeconds` only if it still holds our value.

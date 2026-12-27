@@ -30,7 +30,7 @@ Actions, Release, Run workflow. Pick the branch (`main` or `testing`) and the bu
 ## What a run does
 
 1. **Version and checks** (Linux): resolve the version, stamp it into every `package.json`, `tauri.conf.json` and the Cargo manifests, build the UI and the extension, run the network guard, type checks, `bun test` and the core tests.
-2. **Windows build**: build the host, the UI and the extension in parallel (`scripts/prepare.mjs`), Clippy, the remaining Rust tests, the NSIS installer, then the installer hook tests against the real `makensis`. Pack the extension as `obskure-extension.zip`.
+2. **Windows checks** and **Windows build**, side by side. Checks: Clippy and the remaining Rust tests. Build: the host, the UI and the extension (`scripts/prepare.mjs`), the NSIS installer, the installer hook tests against the real `makensis`, and the extension packed as `obskure-extension.zip`.
 3. **Publish**: write the release notes (commit subjects since the previous release), write and sign `release.json`, upload everything to a draft release, check every file name and size, then publish. For a beta, update `channel-testing`: installers first, then `release.json` and its signature, then remove older installers.
 
 The signing key is only available to the publish step, which runs on a fresh runner and does not compile anything.
@@ -82,6 +82,12 @@ https://github.com/MusicMaster4/obskure/releases/download/<tag>/<installer.name>
 1. Verifies the signature with the public key in `docs/IDS.md`, compiled into the app.
 2. Requires the same channel and a strictly newer version, so an old signed release cannot be replayed.
 3. Downloads `installer.name` from the release `tag`, checks its size and SHA-256 with the file held open, and runs it with `/P /R`: passive, then the app restarts.
+
+To see what an install at some version would be offered, with the download verified and never started:
+
+```sh
+cargo run -p obskure --example live-update -- 1.0.0-testing.1
+```
 
 To roll back, publish a fix. Installs never move to an older version.
 

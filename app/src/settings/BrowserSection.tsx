@@ -35,8 +35,7 @@ export function BrowserSection({ settings, patch }: { settings: Settings; patch:
         <DefaultEmail value={settings.defaultEmail} patch={patch} />
         <SettingRow title="Shortcut" hint="Fill a login or sign up. Change it in Chrome.">
           <span className="srow-keys">
-            <kbd>Ctrl</kbd>
-            <kbd>Shift</kbd>
+            <kbd>Alt</kbd>
             <kbd>L</kbd>
           </span>
         </SettingRow>

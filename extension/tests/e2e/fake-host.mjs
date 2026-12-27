@@ -125,6 +125,9 @@ function autoFor(cfg, v, req, same) {
   return v.autoSaves.some((a) => a.id === same.id && !a.undone && Date.now() - a.at < AUTO_MS);
 }
 
+/** Generated for no page yet; `keep` accepts only these. */
+const MADE = [];
+
 const KNOWN = {
   check: ["url", "username", "password"],
   save: ["url", "title", "username", "password", "id"],
@@ -137,7 +140,7 @@ function answer(req) {
   const items = cfg.store ? [...v.saved, ...cfg.items.filter((x) => !v.saved.some((s) => s.id === x.id))] : cfg.items;
   const byId = (id) => items.find((x) => x.id === id);
   if (cfg.legacy) {
-    if (req.op === "emails" || req.op === "undo") return { ok: false, error: "invalid" };
+    if (req.op === "emails" || req.op === "undo" || req.op === "keep") return { ok: false, error: "invalid" };
     const known = KNOWN[req.op];
     if (known && Object.keys(req).some((k) => k !== "i" && k !== "op" && !known.includes(k))) return { ok: false, error: "invalid" };
   }
@@ -196,9 +199,14 @@ function answer(req) {
       if (req.url) {
         v.generated.push({ host: host(new URL(req.url)), password, at: Date.now() });
         keep(v);
-      }
+      } else MADE.push(password);
       return { ok: true, password };
     }
+    case "keep":
+      if (!MADE.includes(req.password)) return { ok: false, error: "invalid" };
+      v.generated.push({ host: host(new URL(req.url)), password: req.password, at: Date.now() });
+      keep(v);
+      return { ok: true };
     case "emails":
       return { ok: true, default: cfg.defaultEmail || null, emails: cfg.emails.filter((e) => e !== cfg.defaultEmail).slice(0, 4) };
     case "search": {

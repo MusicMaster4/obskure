@@ -5,7 +5,7 @@
 import type { Role } from "./classify";
 import { setDigits, setValue } from "./fill";
 import type { Field, Group } from "./scan";
-import { noteFilled } from "./typed";
+import { noteFilled, typedByPerson } from "./typed";
 import { boxVisible, fieldVisible, inSight } from "./visible";
 
 export const roleField = (g: Group, ...roles: Role[]) => g.fields.filter((f) => roles.includes(f.role));
@@ -25,6 +25,9 @@ export class Fills {
   }
 
   login(g: Group, c: { username?: string; password?: string }, auto: boolean, anchor: HTMLInputElement | null): boolean {
+    const user = roleField(g, "username")[0]?.el;
+    // Someone signing in with another account does not want this one's password.
+    if (auto && user?.value && typedByPerson(user) && user.value.trim().toLowerCase() !== c.username?.trim().toLowerCase()) return false;
     let filled = false;
     const put = (f: Field | undefined, value: string | undefined) => {
       if (!f || !value) return;

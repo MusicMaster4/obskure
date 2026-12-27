@@ -50,7 +50,7 @@ export const keyIcon = () => icon(["M3.5 13a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0
 /** The close icon from the shared set. */
 export const closeIcon = () => icon(["M5.25 5.25l9.5 9.5", "M14.75 5.25l-9.5 9.5"]);
 
-/** A shortcut as Chrome writes it, "Ctrl+Shift+L", drawn as small keys. */
+/** A shortcut as Chrome writes it, "Alt+L", drawn as small keys. */
 export function keysOf(shortcut: string): HTMLSpanElement {
   const keys = el("span", "keys");
   for (const k of shortcut.split("+").filter(Boolean).slice(0, 4)) keys.append(el("kbd", "", k.slice(0, 12)));

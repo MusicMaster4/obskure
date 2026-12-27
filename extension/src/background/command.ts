@@ -1,5 +1,5 @@
 /**
- * The shortcut, Ctrl+Shift+L unless the owner changed it in Chrome. It acts
+ * The shortcut, Alt+L unless the owner changed it in Chrome. It acts
  * like a click in the popup: on the frame the popup would fill, with the
  * address Chrome reports for that frame, and the app checks it again.
  *

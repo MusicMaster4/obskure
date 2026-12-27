@@ -86,6 +86,8 @@ async function handle(m: PopupRequest): Promise<object> {
     case "fill-new": {
       const target = fillTarget(tab(m.tabId));
       if (!target) throw new ClientError("not_found");
+      // Kept before the page has it, so it cannot get lost. An app that forgot it, or never knew this, is no reason not to fill.
+      await client.request("keep", { url: target.addr.url, password: m.password }).catch(() => undefined);
       await sendFill(m.tabId, target, { t: "fill", auto: false, mode: "new", password: m.password });
       return {};
     }

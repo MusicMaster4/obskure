@@ -270,7 +270,7 @@ unsafe extern "system" fn on_thread(_module: *mut c_void, reason: u32, _reserved
 static ON_THREAD: unsafe extern "system" fn(*mut c_void, u32, *mut c_void) = on_thread;
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_ACCESS_RIGHTS};
 
@@ -291,7 +291,7 @@ mod tests {
 
     /// CI runs as an administrator with the debug privilege on, which no DACL stops. The
     /// promise is about ordinary programs, so the test gives it up first.
-    fn give_up_debug_privilege() {
+    pub(crate) fn give_up_debug_privilege() {
         use windows::Win32::Security::{
             AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES,
             SE_PRIVILEGE_REMOVED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,

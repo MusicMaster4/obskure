@@ -239,6 +239,7 @@ fn process_parents() -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::dacl::tests::give_up_debug_privilege;
     use super::*;
     use std::process::{Child, Command};
     use windows::Win32::System::Threading::{OpenThread, PROCESS_VM_READ, THREAD_SET_CONTEXT};
@@ -288,10 +289,15 @@ mod tests {
 
     #[test]
     fn protected_processes_refuse_reads_and_end_on_request() {
+        give_up_debug_privilege();
         let mut child = sleeper(30, true);
         let pid = child.id();
-        // Give cmd a moment to start ping.
-        std::thread::sleep(Duration::from_millis(400));
+        // cmd needs a moment to start ping, longer on a busy machine.
+        let started = Instant::now();
+        while !process_parents().iter().any(|&(_, parent)| parent == pid) {
+            assert!(started.elapsed() < Duration::from_secs(10), "no child");
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert!(can_open(pid, PROCESS_VM_READ.0), "readable before");
         let processes = Processes::default();
         processes.protect(pid).unwrap();
@@ -352,7 +358,9 @@ mod tests {
         let processes = Processes::default();
         processes.protect(ours.id()).unwrap();
         processes.sweep();
-        assert_eq!(processes.pids(), vec![ours.id()]);
+        // Without a console to share, ping brings a conhost of its own.
+        assert!(processes.pids().contains(&ours.id()));
+        assert!(!processes.pids().contains(&other.id()));
         processes.end(Duration::ZERO);
         assert!(ours.try_wait().unwrap().is_some() || ours.wait().is_ok());
         assert!(

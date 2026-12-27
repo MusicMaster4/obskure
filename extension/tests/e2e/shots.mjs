@@ -82,15 +82,6 @@ try {
   await until(async () => (await shown(moons, "moon")).length === 2, 6000, "moons");
   await moons.screenshot({ path: join(out, "page-dark-moons.png"), clip: area });
 
-  // Chrome leaves the suggested key unassigned for an unpacked extension; assign it so the bar shows it.
-  const ext = await b.context.newPage();
-  await ext.goto("chrome://extensions/shortcuts");
-  await ext.evaluate(
-    (id) => new Promise((res) => chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "fill", keybinding: "Ctrl+Shift+L" }, res)),
-    EXT_ID,
-  );
-  await ext.close();
-
   // Each shot on its own site: the default email bar shows three times per site.
   let site = 0;
   const signupPages = [

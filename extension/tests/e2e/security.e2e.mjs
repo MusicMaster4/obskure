@@ -4,7 +4,7 @@
 // what is saved.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { EXT_ID, humanClick, ITEMS, launch, moonOf, openMenuAt, shown, sleep, until, valueOf, waitValue } from "./support.mjs";
+import { EXT_ID, ITEMS, humanClick, inOurWorld, launch, moonOf, openMenuAt, shown, sleep, until, valueOf, waitValue } from "./support.mjs";
 
 const { frame: frameItem } = ITEMS;
 
@@ -230,18 +230,7 @@ test("window.find cannot test guesses against what our menu shows", async () => 
 test("content scripts, which live in the page's process, cannot read the pairing key", async () => {
   const page = await open("https://login.example/plain.html");
   await moonOf(page, "#user");
-  const cdp = await b.context.newCDPSession(page);
-  const worlds = [];
-  cdp.on("Runtime.executionContextCreated", (e) => worlds.push(e.context));
-  await cdp.send("Runtime.enable");
-  const ours = await until(() => worlds.find((c) => c.auxData?.type === "isolated" && c.origin === `chrome-extension://${EXT_ID}`), 3000, "our content script world");
-  const r = await cdp.send("Runtime.evaluate", {
-    contextId: ours.id,
-    awaitPromise: true,
-    returnByValue: true,
-    expression: "chrome.storage.local.get('pairing').then((v) => JSON.stringify(v), (e) => 'refused: ' + e.message)",
-  });
-  assert.match(r.result.value, /^refused/);
-  await cdp.detach();
+  const r = await inOurWorld(page, "chrome.storage.local.get('pairing').then((v) => JSON.stringify(v), (e) => 'refused: ' + e.message)");
+  assert.match(r, /^refused/);
   await page.close();
 });

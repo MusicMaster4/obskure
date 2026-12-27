@@ -72,6 +72,12 @@ test("the generator never copies: Fill puts the password in the field the person
   assert.equal(await popup.getByRole("button", { name: "Copy" }).count(), 0, "no way to put it on the clipboard");
   await Promise.all([popup.waitForEvent("close"), popup.getByRole("button", { name: "Fill", exact: true }).click()]);
   assert.match(await valueOf(page, "#pass"), /^Gen-x+$/);
+  const kept = b.requests("keep");
+  assert.deepEqual(
+    kept.map(({ url, password }) => ({ url, password })),
+    [{ url: "https://login.example/plain.html", password: await valueOf(page, "#pass") }],
+    "in the recent passwords of the site",
+  );
   assert.equal(await valueOf(page, "#user"), "");
   await page.close();
 });

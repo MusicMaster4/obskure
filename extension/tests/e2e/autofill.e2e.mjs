@@ -3,7 +3,7 @@
 // autofill on in the app. It never submits.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { ITEMS, launch, pick, sleep, until, valueOf, waitValue } from "./support.mjs";
+import { inOurWorld, ITEMS, launch, pick, sleep, until, valueOf, waitValue } from "./support.mjs";
 
 const { frame, plainHttp } = ITEMS;
 let b;
@@ -84,4 +84,46 @@ test("respects autofill turned off in the app", async () => {
   await sleep(1500);
   assert.equal(await valueOf(page, "#u"), "");
   await page.close();
+});
+
+/** Playwright keeps every tab "visible", so tell our content script what Chrome would. */
+const hide = (page, hidden) =>
+  inOurWorld(page, `Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange"))`);
+
+test("tabs in the background get nothing until they are looked at", async () => {
+  const url = "https://auth.test/frame-login.html";
+  b.setConfig({ autofill: true, locked: true });
+  await until(() => b.log().some((e) => e.dir === "out" && e.frame?.t === "locked"), 6000, "locked");
+  // As after a browser restart: login pages open in many tabs, then the vault opens.
+  const pages = await Promise.all([open(url), open(url), open(url)]);
+  for (const p of pages) await hide(p, true);
+  const before = fillsFor(url);
+  b.setConfig({ locked: false });
+  await until(async () => (await badge()) === "1", 8000, "the open vault");
+  await sleep(1500);
+  assert.equal(fillsFor(url), before, "the app was not even asked");
+  assert.equal(await valueOf(pages[0], "#p"), "");
+
+  await hide(pages[0], false);
+  await waitValue(pages[0], "#p", frame.password);
+  await sleep(500);
+  assert.equal(fillsFor(url), before + 1);
+
+  // Clearing the form to use another account is not undone by switching tabs.
+  await pages[0].fill("#u", "");
+  await pages[0].fill("#p", "");
+  await hide(pages[0], true);
+  await hide(pages[0], false);
+  await sleep(1500);
+  assert.equal(await valueOf(pages[0], "#u"), "");
+  assert.equal(fillsFor(url), before + 1);
+
+  // Nor does a saved password join a username typed by hand.
+  await pages[1].bringToFront();
+  await pages[1].locator("#u").pressSequentially("someone-else");
+  await hide(pages[1], false);
+  await sleep(1500);
+  assert.equal(await valueOf(pages[1], "#u"), "someone-else");
+  assert.equal(await valueOf(pages[1], "#p"), "");
+  for (const p of pages) await p.close();
 });

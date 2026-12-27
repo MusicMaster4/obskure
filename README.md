@@ -23,7 +23,7 @@ The app walks you through step 3 with buttons that do it. In Edge, Brave, Chromi
 
 ## In the browser
 
-- **One-click signup.** On a signup page a bar offers your default email (Settings, Browser). One click, or `Ctrl+Shift+L`, fills it and a strong password.
+- **One-click signup.** On a signup page a bar offers your default email (Settings, Browser). One click, or `Alt+L`, fills it and a strong password.
 - **Automatic saving.** A new login you sign in or sign up with on an `https` page is saved for that site at once, and the page says "Saved" with Undo. A changed password is saved at once when Obskure made it; otherwise the page asks. Turn it off to be asked every time.
 - **Filling.** A page only gets the login saved for its own address. When exactly one matches the exact address of an `https` page, it is filled as the page opens. Nothing is ever submitted.
 

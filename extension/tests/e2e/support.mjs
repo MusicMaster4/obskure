@@ -284,6 +284,21 @@ export async function shadowElements(page, className, frame = page.mainFrame()) 
 
 export const shown = async (page, className, frame) => (await shadowElements(page, className, frame)).filter((e) => e.box && e.box.width > 0);
 
+/** Runs `expression` in our content script's world, which the page cannot reach. */
+export async function inOurWorld(page, expression) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const worlds = [];
+    cdp.on("Runtime.executionContextCreated", (e) => worlds.push(e.context));
+    await cdp.send("Runtime.enable");
+    const ours = await until(() => worlds.find((c) => c.auxData?.type === "isolated" && c.origin === `chrome-extension://${EXT_ID}`), 3000, "our content script world");
+    const r = await cdp.send("Runtime.evaluate", { contextId: ours.id, awaitPromise: true, returnByValue: true, expression });
+    return r.result.value;
+  } finally {
+    await cdp.detach().catch(() => undefined);
+  }
+}
+
 /** A person's click: move in, rest, move a little, then click. */
 export async function humanClick(page, box, { rest = 650 } = {}) {
   const x = box.x + box.width / 2;

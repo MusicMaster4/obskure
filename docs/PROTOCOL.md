@@ -60,6 +60,7 @@ Request `{i, op, ...}`, reply `{i, ok:true, ...}` or `{i, ok:false, error}`. `er
 | `save` | `url, title, username, password, id?, auto?` | `{id}`. With `auto` the app checks its own rules again and answers `busy` when they do not hold; the extension then asks. |
 | `undo` | `id` | `{}`. Only an item this connection saved with `auto` in the last 2 minutes, unchanged since and with no lock in between: a new login is removed for good, a changed password goes back. Otherwise `invalid`. The app remembers the last 16 such saves per connection. |
 | `generate` | `length?, symbols?, url?` | `{password}`. With `url` it is also kept in the recent passwords for that host. |
+| `keep` | `url, password` | `{}`. A password this connection generated without `url` (the last 8, each once) goes into the page: kept in the recent passwords for that host. Any other password is `invalid`. |
 | `emails` | `url` | `{default, emails}`. `default` is the address from Settings or null. `emails` are the addresses most used in the vault, at most 4, without the default. |
 | `search` | `q` | `{items:[{id,title,username,host,otp}]}`, max 50, `q:""` lists recent |
 | `copy` | `id, field:"username"\|"password"\|"otp"` | `{seconds}`. The app writes the clipboard, the extension never sees the value. A password follows the "Ask for the code again" setting. |
@@ -73,7 +74,7 @@ Pushes: `{ev:"locked"}` (then the connection returns to `hello`), `{ev:"items"}`
 - `url` always comes from `sender.url` in the service worker, never from page content.
 - `https` only. `http` works for `localhost`, loopback addresses, and items whose own saved address is `http`.
 - `exact`: same host ignoring a leading `www.`, same port. Otherwise the same registrable domain by the Public Suffix List, private section included, so `a.github.io` never matches `b.github.io`. IP addresses and single-label hosts match exactly or not at all.
-- Filling on page load needs: `exact`, top frame, `https`, exactly one match, a visible field, and `autofill` on. Never submits. Everything else needs a click.
+- Filling on page load needs: `exact`, top frame, `https`, exactly one match, a visible field in a tab on screen, and `autofill` on. Never submits. Everything else needs a click.
 - Inside an iframe only a click fills, and the iframe's own address must match.
 - Handing out more than 10 different logins (`fill`, `otp`, `copy` of a password or code) in 5 minutes is not something a person does. The app locks itself and says why.
 

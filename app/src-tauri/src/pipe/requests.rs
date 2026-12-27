@@ -20,7 +20,7 @@ pub(crate) struct Context<'a> {
     pub ext_on_disk: &'a str,
 }
 
-/// `saves` are this connection's automatic saves, the only ones it may take back.
+/// `saves` holds what this connection may still come back to, see there.
 pub(crate) fn handle(
     cx: &Context<'_>,
     saves: &mut Saves,
@@ -119,9 +119,20 @@ fn answer(cx: &Context<'_>, saves: &mut Saves, request: Request) -> ApiResult<Re
             url,
         } => {
             let generated = session.generate_for_page(url.as_deref(), length, symbols)?;
-            Ok(Reply::Generate {
-                password: Secret::new(generated.value()),
-            })
+            let password = Secret::new(generated.value());
+            if url.is_none() {
+                saves.add_made(password.clone());
+            }
+            Ok(Reply::Generate { password })
+        }
+        Request::Keep { url, password } => {
+            // Only what we generated: the recent passwords also decide what is saved
+            // without asking.
+            if !saves.take_made(&password) {
+                return Err(ApiError::INVALID);
+            }
+            session.keep_generated(&url, password.expose())?;
+            Ok(Reply::Keep {})
         }
         Request::Emails { url } => {
             let found = session.emails(&url)?;

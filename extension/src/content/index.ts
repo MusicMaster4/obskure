@@ -21,7 +21,7 @@ import type { Role } from "./classify";
 import { Fills, roleField } from "./fills";
 import { scan, shadowRoots, shownInputs, type Group } from "./scan";
 import { Signup } from "./signup";
-import { watchTyping } from "./typed";
+import { touched, watchTyping } from "./typed";
 import { Bar } from "./ui/bar";
 import { Host } from "./ui/host";
 import { Menu } from "./ui/menu";
@@ -268,8 +268,9 @@ function start() {
 
   function report() {
     const fields = groups.length > 0;
-    // Strict, so filling on load never even fetches a password for a field nobody can see.
-    const visible = groups.some((g) => (g.kind === "login" || g.kind === "username") && g.fields.some((f) => fills.fillable(f.el, true)));
+    // Strict, so filling on load never even fetches a password for a field nobody can see, one already used, or a tab in the background.
+    const open = (el: HTMLInputElement) => !el.value && !touched(el) && fills.fillable(el, true);
+    const visible = !document.hidden && groups.some((g) => (g.kind === "login" || g.kind === "username") && g.fields.some((f) => open(f.el)));
     const forms = (["login", "signup", "change"] as FormKind[]).filter((k) =>
       groups.some((g) => g.kind === k && g.fields.some((f) => (f.role === "current" || f.role === "new") && fieldVisible(f.el))),
     );
@@ -395,7 +396,7 @@ function start() {
         return {};
       }
       case "fill": {
-        if (m.auto && (!isTop || location.protocol !== "https:")) return { filled: false };
+        if (m.auto && (!isTop || document.hidden || location.protocol !== "https:")) return { filled: false };
         if (m.mode === "signup") return { filled: signup.fillFromCommand(m.username, m.password) };
         if (m.mode === "new") return { filled: !!m.password && fillGenerated(m.password) };
         if (m.mode === "otp") {
@@ -425,6 +426,7 @@ function start() {
     reported = "";
     report();
   };
+  const onVisibility = () => report();
   const onPageShow = (e: PageTransitionEvent) => {
     if (e.persisted) onShown();
   };
@@ -436,6 +438,7 @@ function start() {
   window.addEventListener("pointerdown", onPointer, true);
   window.addEventListener("pageshow", onPageShow);
   document.addEventListener("prerenderingchange", onShown);
+  document.addEventListener("visibilitychange", onVisibility);
   chrome.runtime.onMessage.addListener(onMessage);
 
   /** After the extension reloads, this copy is orphaned: take our UI out of the page. */
@@ -451,6 +454,7 @@ function start() {
     window.removeEventListener("pointerdown", onPointer, true);
     window.removeEventListener("pageshow", onPageShow);
     document.removeEventListener("prerenderingchange", onShown);
+    document.removeEventListener("visibilitychange", onVisibility);
     menu.close(false);
     bar.hide();
     host.el.remove();

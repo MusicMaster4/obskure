@@ -115,4 +115,12 @@ impl Session {
         })?;
         Ok(generated)
     }
+    /// Keeps a password from `generate_for_page` without a page, now that it goes into the
+    /// page at `url`.
+    pub fn keep_generated(&self, url: &str, password: &str) -> ApiResult<()> {
+        self.with_vault(|v, _| {
+            v.remember_generated(Some(url), password)
+                .map_err(Into::into)
+        })
+    }
 }

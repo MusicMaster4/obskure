@@ -107,6 +107,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         url: Option<String>,
     },
+    /// A password this connection generated without `url` is about to go into the page at
+    /// `url`: the app keeps it for that host.
+    Keep {
+        url: String,
+        password: Secret,
+    },
     Emails {
         url: String,
     },
@@ -139,6 +145,7 @@ pub enum OpKind {
     Save,
     Undo,
     Generate,
+    Keep,
     Emails,
     Search,
     Copy,
@@ -157,6 +164,7 @@ impl Request {
             Request::Save { .. } => OpKind::Save,
             Request::Undo { .. } => OpKind::Undo,
             Request::Generate { .. } => OpKind::Generate,
+            Request::Keep { .. } => OpKind::Keep,
             Request::Emails { .. } => OpKind::Emails,
             Request::Search { .. } => OpKind::Search,
             Request::Copy { .. } => OpKind::Copy,
@@ -230,6 +238,7 @@ pub enum Reply {
     Generate {
         password: Secret,
     },
+    Keep {},
     Emails {
         /// The address from Settings, or null.
         default: Option<String>,
@@ -256,6 +265,7 @@ impl Reply {
             Reply::Save { .. } => OpKind::Save,
             Reply::Undo {} => OpKind::Undo,
             Reply::Generate { .. } => OpKind::Generate,
+            Reply::Keep {} => OpKind::Keep,
             Reply::Emails { .. } => OpKind::Emails,
             Reply::Search { .. } => OpKind::Search,
             Reply::Copy { .. } => OpKind::Copy,
@@ -372,6 +382,10 @@ impl Reply {
             OpKind::Generate => Reply::Generate {
                 password: as_::<PasswordR>(json)?.password,
             },
+            OpKind::Keep => {
+                as_::<EmptyR>(json)?;
+                Reply::Keep {}
+            }
             OpKind::Emails => {
                 let r: EmailsR = as_(json)?;
                 Reply::Emails {
@@ -595,6 +609,10 @@ mod tests {
                 symbols: None,
                 url: Some("https://a.com/signup".into()),
             },
+            Request::Keep {
+                url: "https://a.com/signup".into(),
+                password: Secret::new("pw"),
+            },
             Request::Emails {
                 url: "https://a.com/".into(),
             },
@@ -694,6 +712,7 @@ mod tests {
             Reply::Generate {
                 password: Secret::new("xyz"),
             },
+            Reply::Keep {},
             Reply::Emails {
                 default: Some("me@home.example".into()),
                 emails: vec!["a@b.c".into(), "d@e.f".into()],

@@ -23,6 +23,11 @@ export function noteFilled(el: HTMLInputElement, value: string): void {
   values.set(el, value);
 }
 
+/** The person typed in it, or we filled it, at some point. */
+export function touched(el: HTMLInputElement): boolean {
+  return values.has(el);
+}
+
 /** The value now is the one the person typed or we filled. */
 export function typedByPerson(el: HTMLInputElement): boolean {
   return values.get(el) === el.value;

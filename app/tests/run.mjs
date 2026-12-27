@@ -544,7 +544,7 @@ test("settings: automatic saving, filling and the shortcut", async (page, open) 
   await page.getByRole("button", { name: "Browser" }).click();
   expect((await page.getByRole("switch", { name: "Save logins automatically" }).getAttribute("aria-checked")) === "false", "off stays off");
   const keys = await page.locator(".srow-keys kbd").allTextContents();
-  expect(keys.join(" ") === "Ctrl Shift L", `shortcut shown, got ${keys.join(" ")}`);
+  expect(keys.join(" ") === "Alt L", `shortcut shown, got ${keys.join(" ")}`);
 });
 
 test("asking for the code less often needs a code; cancel keeps the old choice", async (page, open) => {

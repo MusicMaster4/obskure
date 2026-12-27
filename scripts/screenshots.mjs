@@ -169,14 +169,6 @@ async function capturePages(shots, cache) {
   try {
     const pages = Object.fromEntries(shots.map((s) => [s.path, SIGNUP_HTML]));
     b = await support.launch({ extDir: build, config: { defaultEmail: "you@mail.example" }, extraPages: pages, scale: 2 });
-    // Chromium leaves the suggested key unassigned for an unpacked extension; assign it so the bar shows it.
-    const keys = await b.context.newPage();
-    await keys.goto("chrome://extensions/shortcuts");
-    await keys.evaluate(
-      (id) => new Promise((done) => chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "fill", keybinding: "Ctrl+Shift+L" }, done)),
-      support.EXT_ID,
-    );
-    await keys.close();
     const files = [];
     for (const shot of shots) {
       const page = await b.context.newPage();

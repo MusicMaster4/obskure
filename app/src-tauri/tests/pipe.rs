@@ -705,10 +705,10 @@ fn emails_and_generated_passwords() {
         other => panic!("{other:?}"),
     };
     assert_eq!(made.expose().chars().count(), 24);
-    assert!(matches!(
-        ext.request(generate(None)),
-        Ok(Reply::Generate { .. })
-    ));
+    let loose = match ext.request(generate(None)) {
+        Ok(Reply::Generate { password }) => password,
+        other => panic!("{other:?}"),
+    };
     let kept = app.session.list_generated().unwrap();
     assert_eq!(kept.len(), 1, "only the one made for a page");
     assert_eq!(kept[0].host, "shop.com");
@@ -719,5 +719,29 @@ fn emails_and_generated_passwords() {
     assert_eq!(
         ext.request(generate(Some("javascript:alert(1)".into()))),
         Err(ErrorCode::Invalid)
+    );
+
+    // From the popup: made for no page, kept once it goes into one.
+    let keep = |password: &str| Request::Keep {
+        url: "https://forum.example/join".into(),
+        password: Secret::new(password),
+    };
+    assert_eq!(
+        ext.request(keep("chosen by the browser")),
+        Err(ErrorCode::Invalid),
+        "only what this app generated"
+    );
+    assert_eq!(ext.request(keep(loose.expose())), Ok(Reply::Keep {}));
+    assert_eq!(
+        ext.request(keep(loose.expose())),
+        Err(ErrorCode::Invalid),
+        "once"
+    );
+    let kept = app.session.list_generated().unwrap();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0].host, "forum.example");
+    assert_eq!(
+        app.session.reveal_generated(&kept[0].id).unwrap().as_str(),
+        loose.expose()
     );
 }

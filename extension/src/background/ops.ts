@@ -65,6 +65,7 @@ export interface Ops {
   save: { in: { url: string; title: string; username: string; password: string; id?: string; auto?: boolean }; out: { id: string } };
   undo: { in: { id: string }; out: Obj };
   generate: { in: { length?: number; symbols?: boolean; url?: string }; out: { password: string } };
+  keep: { in: { url: string; password: string }; out: Obj };
   emails: { in: { url: string }; out: EmailsReply };
   search: { in: { q: string }; out: { items: SearchItem[] } };
   copy: { in: { id: string; field: "username" | "password" | "otp" }; out: { seconds: number } };
@@ -141,6 +142,7 @@ export function parseReply<K extends Op>(op: K, r: Obj): Ops[K]["out"] {
     case "open":
     case "lock":
     case "undo":
+    case "keep":
       return {} as Ops[K]["out"];
   }
   return fail() as never;

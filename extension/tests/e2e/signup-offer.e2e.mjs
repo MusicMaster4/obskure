@@ -195,22 +195,14 @@ test("shortcut: same visibility rules as the popup, a form nobody can see is nev
   await page.close();
 });
 
-test("the shortcut is declared, and the bar shows it in small keys once Chrome has it", async () => {
+test("Chrome assigns the shortcut by itself, and the bar shows it in small keys", async () => {
   const all = await b.sw.evaluate(() => chrome.commands.getAll());
   const fill = all.find((c) => c.name === "fill");
   assert.equal(fill.description, "Fill a login, or sign up with a strong password");
-  const manifest = await b.sw.evaluate(() => chrome.runtime.getManifest().commands.fill.suggested_key);
-  assert.deepEqual(manifest, { default: "Ctrl+Shift+L", mac: "Command+Shift+L" });
-  // Chrome leaves a suggested key unassigned for an extension loaded from the command line; assign it as the owner would.
-  const ext = await b.context.newPage();
-  await ext.goto("chrome://extensions/shortcuts");
-  await ext.evaluate(
-    (id) => new Promise((res) => chrome.developerPrivate.updateExtensionCommand({ extensionId: id, commandName: "fill", keybinding: "Ctrl+Shift+L" }, res)),
-    EXT_ID,
-  );
-  await ext.close();
+  // Chrome quietly leaves a key it uses itself unassigned, as it does with Ctrl+Shift+L.
+  assert.equal(fill.shortcut, "Alt+L", "Chrome took the suggested key");
   const page = await open("https://chips-join.test/sites/amazon-register.html");
   const bar = await signupBarOn(page);
-  assert.match(bar.text, /me@moon\.example Ctrl Shift L Use default email/);
+  assert.match(bar.text, /me@moon\.example Alt L Use default email/);
   await page.close();
 });

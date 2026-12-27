@@ -1,0 +1,23 @@
+node_modules
+dist
+target
+.cargo/config.toml
+app/src-tauri/binaries
+app/src-tauri/gen/schemas
+.scratch
+test-results
+playwright-report
+*.log
+.DS_Store
+
+# Never commit vaults or keys
+*.obsk
+*.key
+*.key.pub
+*.pem
+.env*
+
+# Release output, uploaded by the workflow
+release.json
+release.json.sig
+release-assets

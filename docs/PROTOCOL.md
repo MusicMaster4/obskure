@@ -1,0 +1,74 @@
+# Extension protocol, v1
+
+```
+content script <-> service worker <-> obskure-host.exe <-> obskure.exe
+             runtime messages   native messaging     named pipe
+```
+
+Extension id: fixed by `key` in the manifest. Host name: `com.obskure.host`.
+
+## Framing
+
+32-bit little-endian length, then UTF-8 JSON. Max 1 MiB in either direction. The same framing on stdio and on the pipe.
+
+Pipe: `\\.\pipe\obskure.v1.<first 16 hex of SHA-256(user SID)>` (`obskure-dev.v1...` in debug builds). First instance only, remote clients rejected, DACL for the current user. The app checks that the client image is the `obskure-host.exe` beside it (skipped in debug).
+
+The host sends one frame first: `{"host":1,"browser":"chrome","origin":"chrome-extension://<id>/"}`. After that it copies frames without reading them. If the app is not running, the host starts `obskure.exe --background` from its own folder and retries for 10 s, then answers `{"t":"offline"}` and exits.
+
+## Before the session
+
+All binary values are base64. `H` is SHA-256. Curve is P-256, public keys uncompressed (65 bytes).
+
+| From | Frame | Notes |
+| --- | --- | --- |
+| ext | `{t:"hello", v:1, ext:"1.0.4", id?, nonce}` | `id` when paired. `ext` is `version_name`. |
+| app | `{t:"locked", app, ext}` | Vault closed. `ext` is the version on disk. Sent instead of anything else while locked. |
+| ext | `{t:"open"}` | Allowed at any time: bring the app to the front. |
+| app | `{t:"ready"}` | Vault just opened. Extension starts again at `hello`. |
+| app | `{t:"unpaired", app, ext}` | Unknown or missing `id`. |
+
+Pairing, only after a click in the extension:
+
+1. ext: `{t:"pair", commit}` with `commit = H(pubE || nonceE)`
+2. app: `{t:"pair_key", pub: pubA, nonce: nonceA}`
+3. ext: `{t:"pair_open", pub: pubE, nonce: nonceE}`. The app checks the commitment.
+4. Both compute `T = H("obskure pair v1" || pubE || nonceE || pubA || nonceA)`, `K = HKDF(ECDH, salt = T, info = "obskure/v1/pair")` and show the code `u32be(T[0..4]) mod 1000000` as `123 456`.
+5. The user compares the codes and clicks Allow in the app. app: `{t:"paired", id}` or `{t:"denied"}`. A request lives 2 minutes, one at a time.
+
+Known pairing:
+
+1. app, after `hello`: `{t:"challenge", nonce: nonceA, mac}` with `mac = HMAC(K, "app" || nonceE || nonceA)`
+2. ext: `{t:"proof", mac}` with `mac = HMAC(K, "ext" || nonceE || nonceA)`
+3. Session keys: `HKDF(K, salt = nonceE || nonceA, info = "obskure/v1/e2a")` and `".../a2e"`. app: `{t:"session"}`
+
+Any failure closes the connection. `K` lives in the vault on one side and in `chrome.storage.local` on the other. It proves which extension is asking. It is not what protects the vault.
+
+## Session
+
+`{t:"m", d}` where `d = AES-256-GCM(key, nonce = 4 zero bytes || u64be counter, inner JSON)`. Counters start at 0 per direction and must be exact.
+
+Request `{i, op, ...}`, reply `{i, ok:true, ...}` or `{i, ok:false, error}`. `error` is one of `locked`, `not_found`, `mismatch`, `insecure`, `invalid`, `busy`.
+
+| op | in | out |
+| --- | --- | --- |
+| `status` | | `{version, ext, count, autofill}` |
+| `match` | `url` | `{items:[{id,title,username,otp,exact}]}`, exact first, then most recently used |
+| `fill` | `id, url` | `{username, password, otp?}`. The app checks `url` against the item again. |
+| `otp` | `id, url` | `{code, remaining}` |
+| `check` | `url, username, password` | `{action:"none"\|"save"\|"update", id?, title}` |
+| `save` | `url, title, username, password, id?` | `{id}` |
+| `generate` | `length?, symbols?` | `{password}` |
+| `search` | `q` | `{items:[{id,title,username,host,otp}]}`, max 50, `q:""` lists recent |
+| `copy` | `id, field:"username"\|"password"\|"otp"` | `{seconds}`. The app writes the clipboard, the extension never sees the value. |
+| `open` | `id?` | `{}` |
+| `lock` | | `{}` |
+
+Pushes: `{ev:"locked"}` (then the connection returns to `hello`), `{ev:"items"}`, `{ev:"update", ext}`.
+
+## Address rules
+
+- `url` always comes from `sender.url` in the service worker, never from page content.
+- `https` only. `http` works for `localhost`, loopback addresses, and items whose own saved address is `http`.
+- `exact`: same host ignoring a leading `www.`, same port. Otherwise the same registrable domain by the Public Suffix List, private section included, so `a.github.io` never matches `b.github.io`. IP addresses and single-label hosts match exactly or not at all.
+- Filling on page load needs: `exact`, top frame, `https`, exactly one match, a visible field, and `autofill` on. Never submits. Everything else needs a click.
+- Inside an iframe only a click fills, and the iframe's own address must match.

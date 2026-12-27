@@ -1,0 +1,27 @@
+{
+  "name": "@obskure/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./moon": "./src/moon.ts",
+    "./tokens.css": "./src/tokens.css",
+    "./fonts.css": "./src/fonts.css",
+    "./base.css": "./src/base.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource/commit-mono": "^6.0.0",
+    "@fontsource/redaction": "^6.0.0",
+    "@fontsource/redaction-100": "^6.0.0",
+    "@fontsource/redaction-35": "^6.0.0",
+    "@fontsource/redaction-70": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "simple-icons": "^16.42.0"
+  }
+}

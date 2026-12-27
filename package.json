@@ -1,0 +1,27 @@
+{
+  "name": "obskure",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["app", "extension", "packages/*"],
+  "scripts": {
+    "dev": "bun run --cwd app dev",
+    "build": "bun run --cwd app build",
+    "build:extension": "bun run --cwd extension build",
+    "typecheck": "bun run --cwd packages/ui typecheck && bun run --cwd app typecheck && bun run --cwd extension typecheck",
+    "test": "bun test",
+    "tauri": "tauri",
+    "version:next": "bun scripts/release-version.mjs --dry-run"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/bun": "^1.5.0",
+    "@types/chrome": "^0.3.10",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

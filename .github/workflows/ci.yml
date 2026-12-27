@@ -108,7 +108,7 @@ jobs:
         run: bun scripts/prepare.mjs
 
       - name: Clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --features obskure/test-support -- -D warnings
 
       - name: Tests
-        run: cargo test --locked --workspace --exclude obskure-core
+        run: cargo test --locked --workspace --exclude obskure-core --features obskure/test-support

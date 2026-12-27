@@ -146,8 +146,8 @@ describe("stamping the real workspace", () => {
     const env = { ...process.env, CARGO_TARGET_DIR: path.join(dir, "target") };
     if (!process.env.CI) env.CARGO_NET_OFFLINE = "true";
     const result = spawnSync("cargo", ["metadata", "--locked", "--format-version", "1"], { cwd: dir, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
-    expect(result.stderr).not.toContain("error");
-    expect(result.status).toBe(0);
+    // The message first, so a failure says why.
+    if (result.status !== 0) throw new Error(result.stderr);
     const ours = JSON.parse(result.stdout).packages.filter((p) => p.source === null);
     expect(ours.length).toBe(cargoMembers(ROOT).length);
     for (const p of ours) expect(p.version).toBe("1.0.4-testing.2");

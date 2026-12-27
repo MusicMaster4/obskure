@@ -1,9 +1,10 @@
 /**
  * When to open the native link again. Every connection starts the app if it
  * is not running, so retries only happen after a link that worked drops
- * (an update, a restart). After "offline" or a missing host we wait for
- * demand: the popup always tries, a page with a login form at most once a
- * minute.
+ * (an update, a restart). The delays grow until a link stays up for a
+ * minute, so an app that answers and then falls over is not restarted every
+ * second. After "offline" or a missing host we wait for demand: the popup
+ * always tries, a page with a login form at most once a minute.
  *
  * The state is small and persisted, so a suspended service worker picks up
  * where it left off when an alarm or a message wakes it.
@@ -13,6 +14,8 @@ import type { LinkEnd } from "./client";
 export const DELAYS = [1, 2, 5, 10, 30, 60, 120, 300].map((s) => s * 1000);
 export const OFFLINE_WAIT = 60_000;
 export const MISSING_WAIT = 300_000;
+/** A link that stayed up this long has earned a fresh start on the delays. */
+export const STABLE_MS = 60_000;
 
 export interface RetryState {
   attempt: number;
@@ -33,6 +36,8 @@ export interface ReconnectOptions {
 
 export class Reconnect {
   private s: RetryState = { attempt: 0, retryAt: 0, auto: false };
+  /** When the current link first answered. */
+  private upSince: number | null = null;
 
   constructor(private readonly o: ReconnectOptions) {}
 
@@ -49,13 +54,16 @@ export class Reconnect {
   }
 
   answered(): void {
-    if (this.s.attempt === 0 && !this.s.auto && this.s.retryAt === 0) return;
-    this.update({ attempt: 0, retryAt: 0, auto: false });
+    this.upSince ??= this.o.now();
+    if (!this.s.auto && this.s.retryAt === 0) return;
+    this.update({ attempt: this.s.attempt, retryAt: 0, auto: false });
     this.o.schedule(null);
   }
 
   linkEnded(end: LinkEnd): void {
     const now = this.o.now();
+    const stable = this.upSince !== null && now - this.upSince >= STABLE_MS;
+    this.upSince = null;
     if (end.missing) {
       this.update({ attempt: 0, retryAt: now + MISSING_WAIT, auto: false });
       this.o.schedule(null);
@@ -66,8 +74,9 @@ export class Reconnect {
       this.o.schedule(null);
       return;
     }
-    const delay = DELAYS[Math.min(this.s.attempt, DELAYS.length - 1)]!;
-    this.update({ attempt: this.s.attempt + 1, retryAt: now + delay, auto: true });
+    const attempt = stable ? 0 : this.s.attempt;
+    const delay = DELAYS[Math.min(attempt, DELAYS.length - 1)]!;
+    this.update({ attempt: attempt + 1, retryAt: now + delay, auto: true });
     this.o.schedule(now + delay);
   }
 

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Two-factor authentication · GitHub</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<form action="/sites/github-settings.html" accept-charset="UTF-8" method="post">
+  <input type="hidden" name="authenticity_token" value="tok">
+  <h1>Two-factor authentication</h1>
+  <label for="app_totp">Authentication code</label>
+  <input type="text" name="app_otp" id="app_totp" class="form-control input-block" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="([0-9]{6})|([0-9a-fA-F]{5}-?[0-9a-fA-F]{5})" placeholder="XXXXXX" aria-describedby="totp-description">
+  <p id="totp-description">Open your two-factor authenticator (TOTP) app or browser extension to view your authentication code.</p>
+  <button type="submit" class="btn btn-primary btn-block">Verify</button>
+</form>
+</body></html>

@@ -74,9 +74,10 @@ test("the app not running, then started again", async () => {
   assert.equal(outFrames("session"), sessions + 1);
 });
 
-// Chromium drops an extension loaded with --load-extension when it calls
-// chrome.runtime.reload(), so this test counts the calls instead. Loaded
-// from the extensions page, as people install it, the reload works.
+// With Developer mode off, Chromium disables an unpacked extension when it
+// calls chrome.runtime.reload(), so this test counts the calls instead.
+// app/tests/e2e/real.mjs turns Developer mode on, as everyone who loads an
+// unpacked extension has, and checks a real reload picks up the new files.
 test("reloads once per version when the app has another extension version on disk", async () => {
   const sw = b.sw;
   await sw.evaluate(() => {

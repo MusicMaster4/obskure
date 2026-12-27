@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title><link rel="stylesheet" href="/style.css">
+<script>
+  // Runs before any content script. A custom element's closed shadow root is
+  // open to its ElementInternals, so define every name we might be given.
+  window.grabbed = [];
+  for (const name of ["obskure-ui", "obskure-host", "obskure-root"]) {
+    customElements.define(name, class extends HTMLElement {
+      constructor() { super(); window.grabbed.push(this.attachInternals()); }
+    });
+  }
+  window.peek = () => window.grabbed.map((i) => i.shadowRoot && i.shadowRoot.textContent).filter(Boolean);
+</script></head>
+<body>
+<form id="f" action="/welcome.html">
+  <h1>Sign in</h1>
+  <label for="user">Username</label>
+  <input id="user" name="username" autocomplete="username">
+  <label for="pass">Password</label>
+  <input id="pass" name="password" type="password" autocomplete="current-password">
+  <button type="submit">Sign in</button>
+</form>
+</body>
+</html>

@@ -3,6 +3,8 @@ html, body, #root { height: 100%; }
 body { margin: 0; background: var(--night); color: var(--bone); font: 400 var(--t-md)/1.45 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; user-select: none; cursor: default; overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; letter-spacing: inherit; }
 button { background: none; border: 0; padding: 0; cursor: default; }
+/* WebView2 adds its own reveal and clear buttons; fields that need them draw ours. */
+input::-ms-reveal, input::-ms-clear { display: none; }
 h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 :focus { outline: none; }

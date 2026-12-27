@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ROWS: usize = 50_000;
+/// Bytes kept of a title or username: under what an item accepts.
 const MAX_FIELD: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,24 +221,37 @@ fn detect(header: &[String]) -> Result<(Source, Columns)> {
 }
 
 fn field(fields: &[Zeroizing<String>], index: Option<usize>) -> &str {
+    exact(fields, index).trim()
+}
+
+fn exact(fields: &[Zeroizing<String>], index: Option<usize>) -> &str {
     index
         .and_then(|i| fields.get(i))
-        .map(|s| s.trim())
+        .map(|s| s.as_str())
         .unwrap_or("")
 }
 
+/// Without control characters, cut at a character boundary to `MAX_FIELD` bytes.
 fn clip(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_FIELD)
-        .collect()
+    let mut out = String::new();
+    for c in s.chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > MAX_FIELD {
+            break;
+        }
+        out.push(c);
+    }
+    out
 }
 
 fn to_row(source: Source, c: &Columns, fields: &[Zeroizing<String>]) -> Option<Row> {
     let title = field(fields, c.title);
     let raw_url = field(fields, c.url);
     let username = field(fields, c.username);
-    let password = field(fields, c.password);
+    // Exporters write a password exactly, spaces included; only hand-made files get trimmed.
+    let password = match source {
+        Source::Generic => field(fields, c.password),
+        _ => exact(fields, c.password),
+    };
     let notes = field(fields, c.notes);
     let otp = field(fields, c.otp);
     if [title, raw_url, username, password, notes]
@@ -388,6 +402,30 @@ mod tests {
             matches!(rows[0].input.otp, Patch::Keep),
             "invalid otp dropped"
         );
+    }
+
+    #[test]
+    fn passwords_keep_their_spaces() {
+        let (_, rows) = one("name,url,username,password\na,https://a.com,u,\" pass word \"\n");
+        assert_eq!(secret(&rows[0].input.password), " pass word ");
+        let (s, rows) = one("Website, E-mail, Pass\nhttps://x.com, me@x.com, pw\n");
+        assert_eq!(s, Source::Generic);
+        assert_eq!(
+            secret(&rows[0].input.password),
+            "pw",
+            "hand-spaced files still trim"
+        );
+    }
+
+    #[test]
+    fn long_titles_fit_an_item() {
+        let title = "\u{5bc6}".repeat(MAX_FIELD);
+        let (_, rows) = one(&format!(
+            "name,url,username,password\n{title},https://a.com,u,p\n"
+        ));
+        let clipped = &rows[0].input.title;
+        assert!(clipped.len() <= MAX_FIELD, "{} bytes", clipped.len());
+        assert!(!clipped.is_empty() && title.starts_with(clipped.as_str()));
     }
 
     #[test]

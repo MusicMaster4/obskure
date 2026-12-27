@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in</title><link rel="stylesheet" href="/style.css">
+<!-- The page looks normal, but anything added to <html> outside <body> is drawn at a quarter of its size. -->
+<style> html { zoom: 0.25; } body { zoom: 4; } </style></head>
+<body>
+<form id="f">
+  <h1>Sign in</h1>
+  <label for="user">Username</label>
+  <input id="user" name="username" autocomplete="username">
+  <label for="pass">Password</label>
+  <input id="pass" name="password" type="password" autocomplete="current-password">
+  <button type="submit">Sign in</button>
+</form>
+<script>document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());</script>
+</body>
+</html>

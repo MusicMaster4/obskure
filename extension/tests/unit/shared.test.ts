@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fromBase64, toBase64 } from "../../src/shared/bytes";
 import { parseContentMessage, parsePopupRequest, parseWorkerMessage } from "../../src/shared/messages";
-import { pageAddress, siteKey } from "../../src/shared/url";
+import { barMayShow, FOLLOW_MS, pageAddress, siteKey } from "../../src/shared/url";
 import { isReleaseVersion, manifestVersion } from "../../src/shared/version";
 import { parseReply } from "../../src/background/ops";
 
@@ -62,9 +62,28 @@ describe("page address", () => {
   });
 });
 
+describe("the save bar follows a login only a little way", () => {
+  const capture = { origin: "https://victim.github.io", host: "victim.github.io", at: 1_000 };
+  test("on the page that took the password, for as long as the offer lasts", () => {
+    expect(barMayShow(capture, { origin: "https://victim.github.io", host: "victim.github.io" }, 100_000)).toBe(true);
+  });
+  test("to another host of the same site only right after the submit", () => {
+    const other = { origin: "https://accounts.victim.github.io", host: "accounts.victim.github.io" };
+    expect(barMayShow(capture, other, capture.at + 2_000)).toBe(true);
+    expect(barMayShow(capture, other, capture.at + FOLLOW_MS)).toBe(false);
+  });
+  test("a neighbour on shared hosting, browsed to later, never sees it", () => {
+    // github.io is one site to the rough key, but two owners.
+    expect(barMayShow(capture, { origin: "https://evil.github.io", host: "evil.github.io" }, capture.at + 60_000)).toBe(false);
+  });
+  test("never on another site", () => {
+    expect(barMayShow(capture, { origin: "https://evil.example", host: "evil.example" }, capture.at + 10)).toBe(false);
+  });
+});
+
 describe("content messages are checked like page input", () => {
   test("valid ones pass through without extra keys", () => {
-    expect(parseContentMessage({ t: "fill", id: "a1", part: "all" })).toEqual({ t: "fill", id: "a1", part: "all" });
+    expect(parseContentMessage({ t: "fill", id: "a1", part: "all", dpr: 1.25 })).toEqual({ t: "fill", id: "a1", part: "all", dpr: 1.25 });
     expect(parseContentMessage({ t: "frame", fields: true, visible: false, loginShown: false })).toEqual({ t: "frame", fields: true, visible: false, loginShown: false });
     expect(parseContentMessage({ t: "captured", kind: "signup", username: "me", password: "pw" })).toEqual({ t: "captured", kind: "signup", username: "me", password: "pw" });
   });
@@ -73,9 +92,13 @@ describe("content messages are checked like page input", () => {
     const bad: unknown[] = [
       null,
       "fill",
-      { t: "fill", id: "a1", part: "all", url: "https://evil.example/" },
-      { t: "fill", id: "../x", part: "all" },
-      { t: "fill", id: "a1", part: "everything" },
+      { t: "fill", id: "a1", part: "all", dpr: 1, url: "https://evil.example/" },
+      { t: "fill", id: "../x", part: "all", dpr: 1 },
+      { t: "fill", id: "a1", part: "everything", dpr: 1 },
+      { t: "fill", id: "a1", part: "all" },
+      { t: "fill", id: "a1", part: "all", dpr: 0 },
+      { t: "fill", id: "a1", part: "all", dpr: Number.NaN },
+      { t: "otp", id: "a1", dpr: "1" },
       { t: "menu", kind: "login", url: "https://evil.example/" },
       { t: "captured", kind: "login", username: "me", password: "" },
       { t: "captured", kind: "login", username: "me", password: "x".repeat(5000) },

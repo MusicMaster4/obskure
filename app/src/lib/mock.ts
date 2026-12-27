@@ -251,10 +251,10 @@ function generate(o: GeneratorOptions): Generated {
       const w = pick(WORDS);
       return o.upper ? w[0]!.toUpperCase() + w.slice(1) : w;
     });
-    if (o.digits) list[randomInt(list.length)] += String(randomInt(10));
-    value = list.join(o.separator);
+    // Like the real generator: the digit, then the symbol, at the end where they never blur a word.
+    value = list.join(o.separator) + (o.digits ? String(randomInt(10)) : "") + (o.symbols ? pick([..."!#$%&*+-=?@^_~"]) : "");
     // The real list has 7776 words; the sample here is shorter but reports the same.
-    bits = o.words * Math.log2(7776) + (o.digits ? 3.3 : 0);
+    bits = o.words * Math.log2(7776) + (o.digits ? Math.log2(10) : 0) + (o.symbols ? Math.log2(14) : 0);
   } else {
     const ambiguous = /[0Ol1I]/g;
     const sets = [
@@ -277,7 +277,8 @@ function generate(o: GeneratorOptions): Generated {
   }
   const s = estimate(value);
   const score = (bits < 28 ? 0 : bits < 40 ? 1 : bits < 56 ? 2 : bits < 72 ? 3 : 4) as Strength["score"];
-  return { value, bits: Math.round(bits), strength: { score, crackTime: crackTime(bits), hint: score >= 3 ? null : s.hint } };
+  // Exact and unrounded, as the backend reports it.
+  return { value, bits, strength: { score, crackTime: crackTime(bits), hint: score >= 3 ? null : s.hint } };
 }
 
 function totp(secret: string, step: number): string {
@@ -347,7 +348,7 @@ class MockBackend {
     codeForSecrets: "five_minutes",
     clipboardSeconds: 30,
     autofill: false,
-    launchAtLogin: true,
+    launchAtLogin: false,
     autoUpdate: true,
   };
   private browser: BrowserStatus = {
@@ -917,8 +918,14 @@ class MockBackend {
         if (!pending) throw fail("expired");
         this.browser.pending = null;
         if (a.allow) {
-          const b: Browser = { id: `${pending.browser.toLowerCase()}-${Date.now()}`, name: pending.browser, connected: true, lastSeen: Date.now() };
+          const b: Browser = { id: `${pending.browser.toLowerCase()}-${Date.now()}`, name: pending.browser, connected: false, lastSeen: null };
           this.browser.browsers = [...this.browser.browsers.filter((x) => x.name !== b.name), b];
+          // Like the real app: connected once the extension says hello again with its new key.
+          this.later(300 * this.latency, () => {
+            b.connected = true;
+            b.lastSeen = Date.now();
+            this.emit("browser", structuredClone(this.browser));
+          });
         }
         this.emit("browser", structuredClone(this.browser));
         return;

@@ -19,6 +19,19 @@ export interface CaptureDeps {
 
 const valueOf = (f: Field | undefined) => (f ? f.el.value : "");
 
+/**
+ * A show-password or clear button drawn on a field's own row is not a submit.
+ * Judged by where it is: a step container may hold both a field and its Next button.
+ */
+function isRevealToggle(button: Element, g: Group): boolean {
+  const b = button.getBoundingClientRect();
+  if (b.width > 80) return false;
+  return g.fields.some((f) => {
+    const r = f.el.getBoundingClientRect();
+    return b.top < r.bottom && b.bottom > r.top && b.left < r.right + 8 && b.right > r.left;
+  });
+}
+
 export class Capture {
   private lastAt = new WeakMap<Group["key"], number>();
   private watching: number | null = null;
@@ -58,9 +71,7 @@ export class Capture {
     const button = origin.closest(BUTTONISH);
     if (!button) return;
     const g = this.groupFor(button);
-    if (!g) return;
-    // A reveal toggle inside the field wrapper is not a submit.
-    if (g.fields.some((f) => f.el.parentElement?.contains(button) && f.el.parentElement !== g.key)) return;
+    if (!g || isRevealToggle(button, g)) return;
     this.take(g);
   }
 
@@ -99,11 +110,14 @@ export class Capture {
       default:
         return;
     }
-    this.lastAt.set(g.key, now);
+    // Typed on the site's own keypad: the field holds placeholders, not the password.
+    if (watch?.readOnly) return;
     if (!password) {
+      // A first step. It must not hold back the password step of the same form right after.
       if (username && (g.kind === "username" || g.kind === "login")) this.deps.send({ t: "username", username });
       return;
     }
+    this.lastAt.set(g.key, now);
     if (password.length > PASSWORD_MAX) return;
     this.deps.send({ t: "captured", kind, username, password });
     password = "";

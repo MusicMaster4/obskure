@@ -82,6 +82,8 @@ impl ImportPlan {
 impl Vault {
     /// Reads a CSV export. A row is a duplicate when an item, or an earlier
     /// row, has the same site, username and password (or notes, for notes).
+    /// A row no item can hold (nothing to name it by, a password or notes
+    /// over the limits) refuses the whole file with `Invalid("csv row")`.
     pub fn import_prepare(&self, csv: &[u8]) -> Result<ImportPlan> {
         self.usable()?;
         let session = &self.core.session;
@@ -99,9 +101,8 @@ impl Vault {
         }
         let mut planned = Vec::with_capacity(rows.len());
         for (n, row) in rows.into_iter().enumerate() {
-            let Ok(mut input) = items::clean(row.input) else {
-                continue;
-            };
+            // Skipping a row would lose it silently once the user deletes the file.
+            let mut input = items::clean(row.input).map_err(|_| Error::Invalid("csv row"))?;
             let print = match (&input.password, &input.notes) {
                 (Patch::Set(p), _) => Some(session.fingerprint(p.as_bytes())),
                 (_, Patch::Set(notes)) => Some(session.fingerprint(notes.as_bytes())),

@@ -106,6 +106,13 @@ export class Moons {
 
   private position() {
     this.host.ensure();
+    // Inside a transformed dialog, fixed positions start at the dialog, not the viewport.
+    const origin = this.host.layer.getBoundingClientRect();
+    const put = (node: HTMLDivElement, left: number, top: number) => {
+      node.style.left = `${Math.round(left - origin.left)}px`;
+      node.style.top = `${Math.round(top - origin.top)}px`;
+      node.hidden = false;
+    };
     for (const p of this.placed.values()) {
       const f = p.target.el;
       const r = f.getBoundingClientRect();
@@ -113,27 +120,27 @@ export class Moons {
       const wide = outside || r.width >= 60;
       const fits = wide && r.height >= 18 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
       // A field faded, clipped or covered by the page gets no moon: nobody would know what they click.
-      if (!fits || !looksVisible(f) || !styleVisible(f) || (inViewport(r) && !uncovered(f, this.host.el))) {
+      // Nor does one we could not fill, such as a password typed on the site's own keypad.
+      const usable = !f.readOnly && !f.disabled;
+      if (!fits || !usable || !looksVisible(f) || !styleVisible(f) || (inViewport(r) && !uncovered(f, this.host.el))) {
         p.node.hidden = true;
         continue;
       }
       const top = r.top + (r.height - BOX) / 2;
       if (outside) {
-        p.node.style.left = `${Math.round(Math.min(r.right + INSET, innerWidth - BOX))}px`;
-        p.node.style.top = `${Math.round(top)}px`;
-        p.node.hidden = false;
+        put(p.node, Math.min(r.right + INSET, innerWidth - BOX), top);
         continue;
       }
       let left = r.right - INSET - BOX;
       // Step left of a reveal button or icon the site put at the end of the field.
-      const hit = document.elementsFromPoint(left + BOX / 2, top + BOX / 2).find((n) => n !== this.host.el);
+      let hit = document.elementsFromPoint(left + BOX / 2, top + BOX / 2).find((n) => n !== this.host.el);
       if (hit && hit !== f && !hit.contains(f) && f.parentElement?.contains(hit)) {
+        // The whole button, not the icon inside it.
+        while (hit.parentElement && hit.parentElement !== f.parentElement && !hit.parentElement.contains(f)) hit = hit.parentElement;
         const h = hit.getBoundingClientRect();
         if (h.width < 60) left = h.left - 4 - BOX;
       }
-      p.node.style.left = `${Math.round(left)}px`;
-      p.node.style.top = `${Math.round(top)}px`;
-      p.node.hidden = false;
+      put(p.node, left, top);
     }
   }
 }

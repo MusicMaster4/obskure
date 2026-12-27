@@ -87,7 +87,8 @@ fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
             password,
             id,
         } => {
-            let id = session.save_login(&url, &title, &username, password.expose(), id.as_deref())?;
+            let id =
+                session.save_login(&url, &title, &username, password.expose(), id.as_deref())?;
             Ok(Reply::Save { id })
         }
         Request::Generate { length, symbols } => {
@@ -123,7 +124,10 @@ fn answer(cx: &Context<'_>, request: Request) -> ApiResult<Reply> {
             Ok(Reply::Copy { seconds })
         }
         Request::Open { id } => {
-            if id.as_ref().is_some_and(|id| id.is_empty() || id.len() > MAX_ID) {
+            if id
+                .as_ref()
+                .is_some_and(|id| id.is_empty() || id.len() > MAX_ID)
+            {
                 return Err(ApiError::INVALID);
             }
             cx.host.show(id.as_deref());

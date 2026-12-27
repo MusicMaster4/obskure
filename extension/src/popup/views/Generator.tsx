@@ -1,4 +1,8 @@
-/** A new password from the app's generator, shown in colour so 0 O l 1 never look alike. */
+/**
+ * A new password from the app's generator, shown in colour so 0 O l 1 never
+ * look alike. It goes straight into the page, never to the clipboard: the
+ * extension could not clear it there without asking to read the clipboard.
+ */
 import { Button, IconButton, PasswordText, Toggle, useToast } from "@obskure/ui";
 import { useCallback, useEffect, useState } from "react";
 import { useKeys } from "../hooks";
@@ -22,23 +26,13 @@ export function Generator({ worker, tab, onBack }: { worker: Worker; tab: number
 
   useEffect(make, [make]);
 
-  const copy = async () => {
-    if (!value) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      toast.show({ text: "Copied", tone: "good" });
-    } catch {
-      toast.show({ text: "Could not copy", tone: "bad" });
-    }
-  };
-
   const fill = async () => {
     if (!value || tab == null) return;
     try {
       await worker.request({ t: "fill-new", tabId: tab, password: value });
       window.close();
     } catch {
-      toast.show({ text: "No new password field on this page", tone: "bad" });
+      toast.show({ text: "Click a password field on the page first", tone: "bad" });
     }
   };
 
@@ -48,13 +42,9 @@ export function Generator({ worker, tab, onBack }: { worker: Worker; tab: number
         onBack();
         return true;
       }
-      if (e.ctrlKey && e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
-        void copy();
-        return true;
-      }
       return false;
     },
-    [value],
+    [onBack],
   );
 
   return (
@@ -87,10 +77,7 @@ export function Generator({ worker, tab, onBack }: { worker: Worker; tab: number
       </div>
 
       <footer className="pp-gen-actions">
-        <Button variant="secondary" icon="copy" onClick={() => void copy()}>
-          Copy
-        </Button>
-        <Button variant="primary" onClick={() => void fill()} disabled={tab == null}>
+        <Button variant="primary" onClick={() => void fill()} disabled={tab == null || !value}>
           Fill
         </Button>
       </footer>

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Amazon Sign-In</title><link rel="stylesheet" href="/style.css">
+<style> body { display: block; } header { padding: 10px 20px; background: #131921; } header input { width: 420px; } main { display: grid; place-items: center; padding: 24px; }
+  .a-button { position: relative; display: block; margin-top: 18px; height: 31px; border-radius: 8px; background: #ffd814; }
+  .a-button-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0.01; cursor: pointer; }
+  .a-button-text { display: block; text-align: center; line-height: 31px; font-size: 13px; } </style></head>
+<body>
+<header><form name="site-search" role="search" action="/s" method="get"><input type="text" id="twotabsearchtextbox" value="" name="field-keywords" autocomplete="off" placeholder="Search Amazon" class="nav-input nav-progressive-attribute" dir="auto" tabindex="0" aria-label="Search Amazon" spellcheck="false"><input type="submit" value="Go" style="width:auto"></form></header>
+<main>
+<form name="signIn" method="get" novalidate action="/sites/amazon-pass.html" class="auth-validate-form auth-real-time-validation a-spacing-none">
+  <input type="hidden" name="appActionToken" value="tok"><input type="hidden" name="workflowState" value="state">
+  <h1 class="a-spacing-small">Sign in or create account</h1>
+  <label for="ap_email" class="a-form-label">Enter mobile number or email</label>
+  <input type="email" maxlength="128" id="ap_email" autocomplete="username" name="email" class="a-input-text a-span12 auth-autofocus auth-required-field">
+  <span id="continue" class="a-button a-button-span12 a-button-primary"><span class="a-button-inner"><input id="continue-input" class="a-button-input" type="submit" aria-labelledby="continue-announce"><span id="continue-announce" class="a-button-text" aria-hidden="true">Continue</span></span></span>
+</form>
+</main>
+</body>
+</html>

@@ -66,6 +66,11 @@ export const CHANGE = re(
   "(?:change|update|reset|alterar|mudar|trocar|redefinir|atualizar|cambiar|restablecer|actualizar|andern|zurucksetzen|changer|modifier|reinitialiser|cambia|reimposta|wijzig\\w*)(?: \\w+){0,2} (?:pass\\w*|senha|contrasena|passwort|mot de passe|wachtwoord)",
 );
 
+/** Payment cards, whose security code is not a one-time code. Phrases only: "card" alone is a common class name. */
+export const CARD = re(
+  "credit card|debit card|card number|cardnumber|cardnum|ccnumber|ccnum|cc number|card holder|cardholder|name on card|add (?:a |new )?card|save card|cvv|cvc|csc|expiry|expiration|expir\\w* date|cartao|cartoes|tarjeta|kreditkarte|karteninhaber|carte bancaire|carte de credit|numero de carte|validade|vencimiento",
+);
+
 export const NEXT = re("next|continue|proximo|avancar|continuar|seguinte|siguiente|weiter|suivant|continuer|avanti|volgende|doorgaan");
 
 export const has = (pattern: RegExp, text: string) => pattern.test(text);

@@ -1,5 +1,6 @@
-//! The fallback without a usable TPM: DPAPI in user scope, with extra entropy so
-//! another program calling DPAPI for this user cannot open the blob by itself.
+//! The fallback without a usable TPM: DPAPI in user scope. The extra entropy is a
+//! constant in this source, so it only stops tools that call DPAPI without it. Any
+//! program running as this user that passes the constant can open the blob.
 
 use super::hex;
 use obskure_core::{DeviceError, DeviceKey, DeviceSecret, Provider};
@@ -25,7 +26,10 @@ impl DpapiDevice {
     pub fn new() -> io::Result<DpapiDevice> {
         let sid = obskure_bridge::pipe::current_user_sid()?;
         let machine: String = RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey_with_flags(r"SOFTWARE\Microsoft\Cryptography", KEY_READ | KEY_WOW64_64KEY)?
+            .open_subkey_with_flags(
+                r"SOFTWARE\Microsoft\Cryptography",
+                KEY_READ | KEY_WOW64_64KEY,
+            )?
             .get_value("MachineGuid")?;
         let digest = Sha256::new()
             .chain_update(b"obskure dpapi v1\0")
@@ -141,7 +145,15 @@ mod tests {
         let mut out = CRYPT_INTEGER_BLOB::default();
         // Another program for the same user, without our entropy.
         let plain = unsafe {
-            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+            CryptUnprotectData(
+                &input,
+                None,
+                None,
+                None,
+                None,
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
         };
         assert!(plain.is_err());
         take(out);

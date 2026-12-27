@@ -22,6 +22,7 @@ export function App({ preview }: { preview?: Preview }) {
   const reduced = useReducedMotion();
   const phase = state?.phase ?? null;
   const [lastPhase, setLastPhase] = useState<Phase | null>(phase);
+  const [locks, setLocks] = useState(0);
   const [finishing, setFinishing] = useState<Step | null>(preview?.step === "browser" || preview?.step === "import" ? preview.step : null);
   const [opening, setOpening] = useState(false);
   const [nav, setNav] = useState<Nav>({ screen: preview?.screen ?? "vault", section: preview?.section ?? "security" });
@@ -30,6 +31,7 @@ export function App({ preview }: { preview?: Preview }) {
   if (phase !== lastPhase) {
     setLastPhase(phase);
     if (lastPhase === "code" && phase === "unlocked" && !reduced) setOpening(true);
+    if (lastPhase === "unlocked" && phase !== "unlocked") setLocks((n) => n + 1);
     if (lastPhase === "onboarding" && phase === "unlocked") setFinishing("browser");
     if (phase !== "unlocked") setFinishing((f) => (phase === "onboarding" ? f : null));
   }
@@ -56,7 +58,8 @@ export function App({ preview }: { preview?: Preview }) {
 
   const shellVisible = state?.phase === "unlocked" && !opening && !finishing;
   return (
-    <ToastProvider>
+    // A new provider on every lock: no toast (an Undo, an item title) outlives the open vault.
+    <ToastProvider key={locks}>
       <div className="app">
         <TitleBar>{shellVisible && <UpdateBadge onOpen={() => setNav({ screen: "settings", section: "updates" })} />}</TitleBar>
         <main className="stage">{content}</main>

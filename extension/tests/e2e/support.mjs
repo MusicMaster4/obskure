@@ -46,6 +46,8 @@ export function registerHost() {
   if (existing !== null && !existing.includes(MARK)) {
     throw new Error(`${REG_KEY} already exists and points to ${existing}; not touching it`);
   }
+  // app/tests/e2e uses the same key; a manifest that still exists belongs to a live run.
+  if (existing && existsSync(existing)) throw new Error(`another test run owns ${REG_KEY} (${existing})`);
   const dir = mkdtempSync(join(tmpdir(), `${MARK}host-`));
   const cmd = join(dir, "host.cmd");
   writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${join(here, "fake-host.mjs")}" %*\r\n`);
@@ -60,7 +62,7 @@ export function registerHost() {
 
 export function unregisterHost(dir) {
   const existing = regValue();
-  if (existing !== null && existing.includes(MARK)) execFileSync("reg", ["delete", REG_KEY, "/f"], { stdio: "ignore" });
+  if (dir && existing?.startsWith(dir)) execFileSync("reg", ["delete", REG_KEY, "/f"], { stdio: "ignore" });
   if (dir) rmSync(dir, { recursive: true, force: true });
 }
 
@@ -71,18 +73,22 @@ export const hostRegistered = () => {
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 
-/** Serves tests/pages for every *.example and *.test address and refuses everything else. */
-async function routePages(context, extra) {
+/**
+ * Serves tests/pages for every *.example and *.test address and refuses
+ * everything else. `headers` adds response headers by path.
+ */
+async function routePages(context, extra, headers) {
   const web = (u) => u.protocol === "http:" || u.protocol === "https:";
   await context.route(web, async (route) => {
     const url = new URL(route.request().url());
     if (!/\.(example|test)$/.test(url.hostname) && url.hostname !== "localhost") return route.abort("blockedbyclient");
     const name = url.pathname === "/" ? "/plain.html" : url.pathname;
+    const head = headers[name] ?? {};
     const fromExtra = extra[name] ?? (name === "/react-app.js" && process.env.OBSKURE_E2E_REACT ? readFileSync(process.env.OBSKURE_E2E_REACT) : undefined);
-    if (fromExtra) return route.fulfill({ status: 200, contentType: TYPES[extname(name)] ?? "text/plain", body: fromExtra });
+    if (fromExtra) return route.fulfill({ status: 200, contentType: TYPES[extname(name)] ?? "text/plain", headers: head, body: fromExtra });
     const file = join(PAGES, name);
     if (!file.startsWith(PAGES) || !existsSync(file)) return route.fulfill({ status: 404, body: "not found" });
-    return route.fulfill({ status: 200, contentType: TYPES[extname(name)] ?? "text/plain", body: readFileSync(file) });
+    return route.fulfill({ status: 200, contentType: TYPES[extname(name)] ?? "text/plain", headers: head, body: readFileSync(file) });
   });
 }
 
@@ -114,7 +120,15 @@ export async function until(fn, ms = 8000, what = "condition") {
  * One browser with the extension, its own profile and its own fake app.
  * `paired` seeds a pairing on both sides so tests start in a session.
  */
-export async function launch({ config = {}, paired = true, extraPages = {}, extDir = EXT_DIR, viewport = { width: 1100, height: 760 } } = {}) {
+export async function launch({
+  config = {},
+  paired = true,
+  extraPages = {},
+  headers = {},
+  extDir = EXT_DIR,
+  viewport = { width: 1100, height: 760 },
+  ignoreDefaultArgs = [],
+} = {}) {
   if (!hostRegistered()) throw new Error("Run through tests/e2e/run.mjs, which registers the fake host");
   const dir = mkdtempSync(join(tmpdir(), `${MARK}run-`));
   const profile = join(dir, "profile");
@@ -130,6 +144,7 @@ export async function launch({ config = {}, paired = true, extraPages = {}, extD
     executablePath: findChromium(),
     headless: true,
     viewport,
+    ignoreDefaultArgs,
     env: { ...process.env, OBSKURE_FAKE_DIR: fake },
     args: [
       `--disable-extensions-except=${extDir}`,
@@ -144,7 +159,7 @@ export async function launch({ config = {}, paired = true, extraPages = {}, extD
   context.setDefaultTimeout(8000);
   let sw;
   try {
-    await routePages(context, extraPages);
+    await routePages(context, extraPages, headers);
     sw = context.serviceWorkers().find((w) => w.url().startsWith(`chrome-extension://${EXT_ID}/`));
     sw ??= await context.waitForEvent("serviceworker", { timeout: 15000 });
   } catch (e) {
@@ -229,7 +244,13 @@ export async function shadowElements(page, className, frame = page.mainFrame()) 
   try {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
     const found = [];
-    const text = (n) => (n.nodeType === 3 ? n.nodeValue : (n.children ?? []).map(text).join(" ")).replace(/\s+/g, " ").trim();
+    // Our UI draws its words as generated content from data-t, so read those too.
+    const own = (n) => {
+      const a = n.attributes ?? [];
+      const i = a.indexOf("data-t");
+      return i >= 0 && i % 2 === 0 ? a[i + 1] : "";
+    };
+    const text = (n) => (n.nodeType === 3 ? n.nodeValue : [own(n), ...(n.children ?? []).map(text)].join(" ")).replace(/\s+/g, " ").trim();
     // Child frames (n.contentDocument) are left out: their boxes are not in page coordinates.
     const walk = (n, inClosed) => {
       const attrs = n.attributes ?? [];
@@ -304,3 +325,24 @@ export const valueOf = (frame, selector) => frame.locator(selector).first().inpu
 
 export const waitValue = (frame, selector, want, ms = 6000) =>
   until(async () => (await valueOf(frame, selector)) === want, ms, `${selector} to be filled`);
+
+/** Which of `selectors` have one of our moons on them right now. Fields off screen never do. */
+export async function moonsOn(page, selectors, frame = page.mainFrame()) {
+  const moons = await shown(page, "moon", frame);
+  const out = [];
+  for (const sel of selectors) {
+    const r = await frame.locator(sel).first().boundingBox();
+    if (!r) continue;
+    const on = moons.some((m) => m.box.y >= r.y - 4 && m.box.y + m.box.height <= r.y + r.height + 4 && m.box.x > r.x && m.box.x < r.x + r.width + 40);
+    if (on) out.push(sel);
+  }
+  return out;
+}
+
+/** The save or update bar, once it shows a question. */
+export function barOn(page, ms = 8000) {
+  return until(async () => {
+    const bars = await shown(page, "bar");
+    return bars.length && bars[0].text.includes("?") ? bars[0] : null;
+  }, ms, "save bar");
+}

@@ -28,8 +28,9 @@ export type ContentMessage =
   | FrameReport
   | { t: "focus" }
   | { t: "menu"; kind: MenuKind }
-  | { t: "fill"; id: string; part: FillPart }
-  | { t: "otp"; id: string }
+  /** `dpr` is the frame's devicePixelRatio, compared with the top frame's to catch a frame zoomed by its parent. */
+  | { t: "fill"; id: string; part: FillPart; dpr: number }
+  | { t: "otp"; id: string; dpr: number }
   | { t: "generate" }
   | { t: "captured"; kind: FormKind; username: string; password: string }
   /** The first step of a two-step login, before the password page. */
@@ -62,11 +63,15 @@ export type WorkerMessage =
   | { t: "fill"; auto: boolean; mode: MenuKind; username?: string; password?: string; code?: string }
   | { t: "bar"; action: "save" | "update"; host: string; username: string; title: string }
   | { t: "bar-close" }
-  | { t: "state"; state: ConnState };
+  | { t: "state"; state: ConnState }
+  /** Asks the top frame for its devicePixelRatio. */
+  | { t: "zoom" };
 
 const KINDS: readonly MenuKind[] = ["login", "new", "otp"];
 const PARTS: readonly FillPart[] = ["all", "username", "password"];
 const FORMS: readonly FormKind[] = ["login", "signup", "change"];
+
+export const isRatio = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 100;
 
 export function parseContentMessage(m: unknown): ContentMessage | null {
   if (!isObj(m) || typeof m.t !== "string") return null;
@@ -82,11 +87,11 @@ export function parseContentMessage(m: unknown): ContentMessage | null {
     case "menu":
       return onlyKeys(m, ["t", "kind"]) && KINDS.includes(m.kind as MenuKind) ? { t: "menu", kind: m.kind as MenuKind } : null;
     case "fill":
-      return onlyKeys(m, ["t", "id", "part"]) && isId(m.id) && PARTS.includes(m.part as FillPart)
-        ? { t: "fill", id: m.id, part: m.part as FillPart }
+      return onlyKeys(m, ["t", "id", "part", "dpr"]) && isId(m.id) && PARTS.includes(m.part as FillPart) && isRatio(m.dpr)
+        ? { t: "fill", id: m.id, part: m.part as FillPart, dpr: m.dpr }
         : null;
     case "otp":
-      return onlyKeys(m, ["t", "id"]) && isId(m.id) ? { t: "otp", id: m.id } : null;
+      return onlyKeys(m, ["t", "id", "dpr"]) && isId(m.id) && isRatio(m.dpr) ? { t: "otp", id: m.id, dpr: m.dpr } : null;
     case "captured":
       if (!onlyKeys(m, ["t", "kind", "username", "password"])) return null;
       if (!FORMS.includes(m.kind as FormKind) || !isStr(m.username, USERNAME_MAX) || !isStr(m.password, PASSWORD_MAX, 1)) return null;
@@ -115,6 +120,8 @@ export function parseWorkerMessage(m: unknown): WorkerMessage | null {
       return { t: "bar", action: m.action, host: m.host, username: m.username, title: m.title };
     case "bar-close":
       return { t: "bar-close" };
+    case "zoom":
+      return { t: "zoom" };
     case "state":
       return isStr(m.state, 16) ? { t: "state", state: m.state as ConnState } : null;
     default:

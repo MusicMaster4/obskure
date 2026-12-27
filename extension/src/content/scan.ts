@@ -145,7 +145,8 @@ export function scan(roots: ShadowRoot[]): Group[] {
   }
   const groups: Group[] = [];
   for (const [key, els] of byKey) {
-    const { kind, roles } = classify({ fields: els.map(describe), text: groupText(key) });
+    const textarea = key instanceof Element && [...key.querySelectorAll("textarea")].some(looksVisible);
+    const { kind, roles } = classify({ fields: els.map(describe), text: groupText(key), textarea });
     if (!kind) continue;
     const fields = els.flatMap((el, i) => (roles[i] ? [{ el, role: roles[i]! }] : []));
     if (fields.length) groups.push({ key, kind, fields });

@@ -15,6 +15,8 @@ export const CSS = /* css */ `
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: pointer; }
 canvas { display: block; image-rendering: pixelated; flex: none; }
+/* Every word we show, as generated content: see setText in art.ts. */
+[data-t]::before { content: attr(data-t); }
 
 .layer { position: fixed; inset: 0 auto auto 0; width: 0; height: 0; overflow: visible; }
 

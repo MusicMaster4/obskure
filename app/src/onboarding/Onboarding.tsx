@@ -27,6 +27,7 @@ export function Onboarding({ initial, finishing, onFinished }: OnboardingProps) 
   const [mode, setMode] = useState<"create" | "recover">("create");
   const [enrollment, setEnrollment] = useState<Enrollment | null>(initial?.enrollment ?? null);
   const [recovery, setRecovery] = useState<RecoveryKey | null>(initial?.recovery ?? null);
+  const [imported, setImported] = useState(false);
 
   // The vault exists now: forget the setup secrets and move on to the optional steps.
   if (finishing && step !== "browser" && step !== "import") {
@@ -104,12 +105,14 @@ export function Onboarding({ initial, finishing, onFinished }: OnboardingProps) 
         <>
           <Resolve as="h1" className="title" text="Import" />
           <p className="lede step-lede">Bring logins from a browser or another password manager as a CSV file.</p>
-          <ImportFlow onDone={onFinished} doneLabel="Open the vault" />
-          <div className="actions">
-            <button type="button" className="link" onClick={onFinished}>
-              Skip
-            </button>
-          </div>
+          <ImportFlow onAdded={() => setImported(true)} onDone={onFinished} doneLabel="Open the vault" />
+          {!imported && (
+            <div className="actions">
+              <button type="button" className="link" onClick={onFinished}>
+                Skip
+              </button>
+            </div>
+          )}
         </>
       )}
     </Split>

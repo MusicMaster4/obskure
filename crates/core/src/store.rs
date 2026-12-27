@@ -10,13 +10,17 @@ use crate::crypto::random_array;
 use crate::error::{Error, Result};
 use crate::format::MAX_FILE;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const KEEP_NEWEST: usize = 20;
 const KEEP_DAYS: u64 = 30;
 const TEMP_MARK: &str = ".tmp-";
 const BACKUP_DIR: &str = "backups";
+// Waits of 50, 100, 200, 400 and 800 ms before the last try.
+const REPLACE_RETRIES: u32 = 5;
+const FIRST_WAIT: Duration = Duration::from_millis(50);
 
 /// Reads a vault file, refusing anything larger than the format allows
 /// before reading it.
@@ -75,10 +79,33 @@ impl Staged {
         if let Some(now) = backup_at.filter(|_| self.dest.exists()) {
             backup(&self.dest, now)?;
         }
-        fs::rename(&self.temp, &self.dest)?;
+        replace(&self.temp, &self.dest)?;
         sync_dir(&parent(&self.dest));
         Ok(())
     }
+}
+
+/// Renames `temp` over `dest`. Windows refuses while another program (a scanner,
+/// a backup or sync tool) has either file open without sharing delete, so a
+/// refusal is retried for about a second and a half before it is reported.
+fn replace(temp: &Path, dest: &Path) -> io::Result<()> {
+    let mut wait = FIRST_WAIT;
+    for _ in 0..REPLACE_RETRIES {
+        match fs::rename(temp, dest) {
+            Err(e) if held_by_another_program(&e) => {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
+    fs::rename(temp, dest)
+}
+
+// ERROR_ACCESS_DENIED arrives as PermissionDenied; 32 and 33 are sharing and lock violations.
+fn held_by_another_program(e: &io::Error) -> bool {
+    cfg!(windows)
+        && (e.kind() == ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33)))
 }
 
 impl Drop for Staged {
@@ -129,8 +156,12 @@ fn backup(vault: &Path, now: u64) -> Result<()> {
     // Flushing needs write access on Windows.
     OpenOptions::new().write(true).open(&temp)?.sync_all()?;
     fs::rename(&temp, &target)?;
-    for old in to_delete(&list_backups(vault)?, now) {
-        fs::remove_file(old)?;
+    // Pruning is housekeeping and must never cost a save. A backup another
+    // program holds open is pruned by a later save.
+    if let Ok(backups) = list_backups(vault) {
+        for old in to_delete(&backups, now) {
+            let _ = fs::remove_file(old);
+        }
     }
     Ok(())
 }
@@ -159,7 +190,7 @@ fn list_backups(vault: &Path) -> Result<Vec<(PathBuf, u64)>> {
     let dir = parent(vault).join(BACKUP_DIR);
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
     let stem = stem(vault);
@@ -435,6 +466,76 @@ pub(crate) mod tests {
         save(&vault, b"three", Some(T0 + 1), |_| Ok(())).unwrap();
         assert!(!temp.exists(), "stale temp cleaned on the next save");
         assert_eq!(fs::read(&vault).unwrap(), b"three");
+    }
+
+    /// Opens `path` the way a scanner or backup tool might: sharing read, not delete.
+    #[cfg(windows)]
+    fn hold(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(path)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_backup_that_cannot_be_pruned_does_not_block_saving() {
+        let dir = TempDir::new();
+        let vault = dir.join("vault.obsk");
+        for n in 0..=KEEP_NEWEST as u64 {
+            save(&vault, format!("v{n}").as_bytes(), Some(T0 + n), |_| Ok(())).unwrap();
+        }
+        let backups = list_backups(&vault).unwrap();
+        assert_eq!(backups.len(), KEEP_NEWEST);
+        let oldest = backups.iter().min_by_key(|(_, at)| *at).unwrap().0.clone();
+        let held = hold(&oldest);
+        save(&vault, b"next", Some(T0 + 100), |_| Ok(())).unwrap();
+        assert_eq!(fs::read(&vault).unwrap(), b"next");
+        drop(held);
+        save(&vault, b"after", Some(T0 + 101), |_| Ok(())).unwrap();
+        assert_eq!(
+            list_backups(&vault).unwrap().len(),
+            KEEP_NEWEST,
+            "pruned once free"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_vault_held_open_for_a_moment_is_still_replaced() {
+        let dir = TempDir::new();
+        let vault = dir.join("vault.obsk");
+        save(&vault, b"one", Some(T0), |_| Ok(())).unwrap();
+        let held = hold(&vault);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        let saved = save(&vault, b"two", Some(T0 + 1), |_| Ok(()));
+        release.join().unwrap();
+        saved.unwrap();
+        assert_eq!(fs::read(&vault).unwrap(), b"two");
+
+        // Held for good: the save fails and leaves the vault and no temp behind.
+        let held = hold(&vault);
+        let saved = save(&vault, b"three", Some(T0 + 2), |_| Ok(()));
+        drop(held);
+        assert!(saved.is_err());
+        assert_eq!(fs::read(&vault).unwrap(), b"two");
+        let temps = fs::read_dir(&dir.0)
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .contains(TEMP_MARK)
+            })
+            .count();
+        assert_eq!(temps, 0);
     }
 
     #[test]

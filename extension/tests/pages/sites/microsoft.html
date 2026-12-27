@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in to your account</title><link rel="stylesheet" href="/style.css">
+<style> .hide { display: none; } .row { margin-top: 16px; } input[type=submit] { margin-top: 22px; width: 100%; height: 40px; border: 0; background: #0067b8; color: #fff; font: 600 15px system-ui; } </style></head>
+<body>
+<form name="f1" id="i0281" novalidate spellcheck="false" method="post" target="_top" autocomplete="off" action="/sites/microsoft-kmsi.html">
+  <input type="hidden" name="i13" value="0"><input type="hidden" name="type" value="11"><input type="hidden" name="PPFT" value="token">
+  <div id="loginHeader" role="heading" aria-level="1">Sign in</div>
+  <div id="step1">
+    <div class="row"><input type="email" name="loginfmt" id="i0116" maxlength="113" lang="en" class="form-control ltr_override input ext-input text-box ext-text-box" aria-required="true" data-report-event="Signin_Email_Phone_Skype" data-report-trigger="click" data-report-value="Email_Phone_Skype_Entry" aria-label="Enter your email, phone, or Skype." placeholder="Email, phone, or Skype" autocomplete="username"></div>
+    <div class="row"><a href="#" id="signup">No account? Create one!</a></div>
+    <input type="button" id="idSIButton9" class="win-button button_primary button ext-button primary ext-primary" value="Next">
+  </div>
+  <div id="step2" class="hide">
+    <div id="displayName" class="row"></div>
+    <div class="row" role="heading" aria-level="1">Enter password</div>
+    <div class="row"><input name="passwd" type="password" id="i0118" autocomplete="current-password" class="form-control input ext-input text-box ext-text-box" aria-required="true" placeholder="Password" aria-label="Enter the password for your account"></div>
+    <div class="row"><a href="#" id="idA_PWD_ForgotPassword">Forgot password?</a></div>
+    <input type="submit" id="idSIButton9b" class="win-button button_primary button ext-button primary ext-primary" value="Sign in">
+  </div>
+</form>
+<script>
+  // Knockout style: one form, the password step shown in place.
+  document.getElementById("idSIButton9").addEventListener("click", () => {
+    const email = document.getElementById("i0116").value;
+    if (!email) return;
+    document.getElementById("displayName").textContent = email;
+    document.getElementById("step1").classList.add("hide");
+    document.getElementById("step2").classList.remove("hide");
+  });
+</script>
+</body>
+</html>

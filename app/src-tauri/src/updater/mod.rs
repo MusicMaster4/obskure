@@ -29,7 +29,11 @@ const EVERY_MS: u64 = 6 * 60 * 60 * 1000;
 
 /// The `UpdateStatus` of `app/src/lib/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "lowercase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "state",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
 pub enum UpdateStatus {
     Idle { checked_at: Option<u64> },
     Checking { checked_at: Option<u64> },
@@ -113,7 +117,9 @@ fn now_ms() -> u64 {
 fn plain(text: &str) -> bool {
     (1..=128).contains(&text.len())
         && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
 fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Code> {
@@ -123,7 +129,9 @@ fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Code> {
         return Err(Code::BadSignature);
     }
     let mut data = Vec::with_capacity(len as usize);
-    file.take(max).read_to_end(&mut data).map_err(|_| Code::Io)?;
+    file.take(max)
+        .read_to_end(&mut data)
+        .map_err(|_| Code::Io)?;
     Ok(data)
 }
 
@@ -201,16 +209,28 @@ impl Updater {
         status
     }
 
-    /// Checks at start and then every 6 hours while `enabled` says so.
-    pub fn schedule(self: &Arc<Self>, enabled: impl Fn() -> bool + Send + 'static) {
+    /// Checks `first` after start and then every 6 hours while `enabled` says so.
+    pub fn schedule(
+        self: &Arc<Self>,
+        first: Duration,
+        enabled: impl Fn() -> bool + Send + 'static,
+    ) {
         let me = Arc::clone(self);
-        let _ = thread::Builder::new().name("update-schedule".into()).spawn(move || loop {
-            let due = me.inner().tried_at.is_none_or(|t| now_ms().saturating_sub(t) >= EVERY_MS);
-            if due && enabled() {
-                me.check();
-            }
-            thread::sleep(Duration::from_secs(60));
-        });
+        let _ = thread::Builder::new()
+            .name("update-schedule".into())
+            .spawn(move || {
+                thread::sleep(first);
+                loop {
+                    let due = me
+                        .inner()
+                        .tried_at
+                        .is_none_or(|t| now_ms().saturating_sub(t) >= EVERY_MS);
+                    if due && enabled() {
+                        me.check();
+                    }
+                    thread::sleep(Duration::from_secs(60));
+                }
+            });
     }
 
     /// Downloads, verifies and starts the offered installer in the background.
@@ -280,7 +300,10 @@ impl Updater {
     fn fresh(&self, kind: &str) -> Result<PathBuf, Code> {
         let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).map_err(|_| Code::Io)?;
-        let dir = self.config.work.join(format!("{kind}-{}", crate::device::hex(&bytes)));
+        let dir = self
+            .config
+            .work
+            .join(format!("{kind}-{}", crate::device::hex(&bytes)));
         fs::create_dir_all(&self.config.work).map_err(|_| Code::Io)?;
         fs::create_dir(&dir).map_err(|_| Code::Io)?;
         Ok(dir)
@@ -288,8 +311,14 @@ impl Updater {
 
     fn release_url(&self, tag: Option<&str>) -> String {
         match tag {
-            Some(tag) => format!("https://github.com/{}/releases/download/{tag}", self.config.repo),
-            None => format!("https://github.com/{}/releases/latest/download", self.config.repo),
+            Some(tag) => format!(
+                "https://github.com/{}/releases/download/{tag}",
+                self.config.repo
+            ),
+            None => format!(
+                "https://github.com/{}/releases/latest/download",
+                self.config.repo
+            ),
         }
     }
 
@@ -308,17 +337,24 @@ impl Updater {
         };
         let base = self.release_url(tag);
         let gh = fetch::gh_args(self.config.repo, tag, &[MANIFEST, SIGNATURE], dir);
-        let wants = [(MANIFEST, MAX_MANIFEST), (SIGNATURE, MAX_SIGNATURE)].map(|(name, max)| Want {
-            url: format!("{base}/{name}"),
-            out: dir.join(name),
-            max,
-        });
+        let wants =
+            [(MANIFEST, MAX_MANIFEST), (SIGNATURE, MAX_SIGNATURE)].map(|(name, max)| Want {
+                url: format!("{base}/{name}"),
+                out: dir.join(name),
+                max,
+            });
         self.download(dir, &gh, &wants, self.config.manifest_time)?;
         let json = read_capped(&dir.join(MANIFEST), MAX_MANIFEST)?;
         let sig = read_capped(&dir.join(SIGNATURE), MAX_SIGNATURE)?;
         let sig = String::from_utf8(sig).map_err(|_| Code::BadSignature)?;
-        verify_manifest(&json, &sig, self.config.public_key, channel, &self.config.current)
-            .map_err(|e| ApiError::Core(e).code())
+        verify_manifest(
+            &json,
+            &sig,
+            self.config.public_key,
+            channel,
+            &self.config.current,
+        )
+        .map_err(|e| ApiError::Core(e).code())
     }
 
     fn fetch_installer(&self, m: &Manifest, dir: &Path) -> Result<(PathBuf, File), Code> {
@@ -341,7 +377,13 @@ impl Updater {
 
     /// `gh` first, so private repositories work with the login on this computer;
     /// `curl.exe` when `gh` is missing or cannot help.
-    fn download(&self, dir: &Path, gh: &[OsString], wants: &[Want], limit: Duration) -> Result<(), Code> {
+    fn download(
+        &self,
+        dir: &Path,
+        gh: &[OsString],
+        wants: &[Want],
+        limit: Duration,
+    ) -> Result<(), Code> {
         let tools = &self.config.tools;
         let mut gh_saw_nothing = false;
         if let Some(program) = &tools.gh {
@@ -356,7 +398,11 @@ impl Updater {
         }
         // A logged in `gh` that finds nothing means there is nothing; otherwise the
         // release may simply be private, which only `gh` can read.
-        let unseen = if gh_saw_nothing { Code::NotFound } else { Code::NoGh };
+        let unseen = if gh_saw_nothing {
+            Code::NotFound
+        } else {
+            Code::NoGh
+        };
         let Some(curl) = &tools.curl else {
             return Err(unseen);
         };
@@ -384,9 +430,14 @@ mod tests {
     #[test]
     fn status_matches_the_contract() {
         let s = |v: UpdateStatus| serde_json::to_value(v).unwrap();
-        assert_eq!(s(UpdateStatus::Idle { checked_at: None }), json!({"state": "idle", "checkedAt": null}));
         assert_eq!(
-            s(UpdateStatus::Current { checked_at: Some(5) }),
+            s(UpdateStatus::Idle { checked_at: None }),
+            json!({"state": "idle", "checkedAt": null})
+        );
+        assert_eq!(
+            s(UpdateStatus::Current {
+                checked_at: Some(5)
+            }),
             json!({"state": "current", "checkedAt": 5})
         );
         assert_eq!(
@@ -397,7 +448,9 @@ mod tests {
             json!({"state": "available", "version": "1.2.0", "notes": "n"})
         );
         assert_eq!(
-            s(UpdateStatus::Installing { version: "1".into() }),
+            s(UpdateStatus::Installing {
+                version: "1".into()
+            }),
             json!({"state": "installing", "version": "1"})
         );
         assert_eq!(
@@ -406,11 +459,41 @@ mod tests {
         );
     }
 
+    /// The value in the `docs/IDS.md` row that starts with `what`.
+    fn id(what: &str) -> String {
+        let ids = include_str!("../../../../docs/IDS.md");
+        let row = ids
+            .lines()
+            .find(|l| l.starts_with(&format!("| {what} |")))
+            .unwrap_or_else(|| panic!("no {what} row"));
+        row.split('`').nth(1).unwrap().to_owned()
+    }
+
+    #[test]
+    fn compiled_identities_match_the_ids_document() {
+        assert_eq!(PUBLIC_KEY, id("Update public key (minisign)"));
+        assert_eq!(REPO, id("Repository"));
+        assert_eq!(
+            Config::new("1.0.0".parse().unwrap(), PathBuf::from(r"C:\x")).public_key,
+            PUBLIC_KEY
+        );
+    }
+
     #[test]
     fn only_plain_names_reach_the_command_line() {
         assert!(plain("v1.2.0-testing.3"));
         assert!(plain("Obskure_1.2.0_x64-setup.exe"));
-        for bad in ["", "-x", "--repo=evil", ".hidden", "a/b", r"a\b", "a b", "..", "a\"b"] {
+        for bad in [
+            "",
+            "-x",
+            "--repo=evil",
+            ".hidden",
+            "a/b",
+            r"a\b",
+            "a b",
+            "..",
+            "a\"b",
+        ] {
             assert!(!plain(bad), "{bad}");
         }
         assert!(!plain(&"a".repeat(129)));

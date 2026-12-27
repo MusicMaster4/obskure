@@ -39,3 +39,16 @@ export function siteKey(host: string): string {
   const take = labels.length >= 3 && labels.at(-1)!.length === 2 && SECOND_LEVEL.has(labels.at(-2)!) ? 3 : 2;
   return labels.slice(-take).join(".");
 }
+
+/** How long after a submit the save bar may follow a redirect to another host of the same site. */
+export const FOLLOW_MS = 30_000;
+
+/**
+ * Where the save bar may show: the origin that took the password, or for a
+ * short while another host of the same rough site, where a login redirects.
+ * Hosting suffixes like github.io look like one site here, so not for long.
+ */
+export function barMayShow(capture: { origin: string; host: string; at: number }, top: { origin: string; host: string }, now: number): boolean {
+  if (top.origin === capture.origin) return true;
+  return now - capture.at < FOLLOW_MS && siteKey(top.host) === siteKey(capture.host);
+}

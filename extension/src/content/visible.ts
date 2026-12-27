@@ -84,23 +84,31 @@ function hugging(el: HTMLInputElement, f: DOMRect): Element | null {
   return found;
 }
 
-export interface FieldCheck {
-  /** Also require that nothing covers the field. Only possible inside the viewport. */
-  uncovered?: boolean;
-  /** Our own host, ignored by the covered check. */
-  ignore?: Element | null;
-}
-
-export function fieldVisible(el: HTMLInputElement, check: FieldCheck = {}): boolean {
+export function fieldVisible(el: HTMLInputElement): boolean {
   if (!el.isConnected || el.disabled || el.readOnly) return false;
   if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
   const r = el.getBoundingClientRect();
   if (r.width < MIN_WIDTH || r.height < MIN_HEIGHT) return false;
   // Moved off the page, where nobody can see it. Login pages do not scroll sideways.
   if (r.right < -50 || r.left > innerWidth + 50 || r.bottom < -100 - scrollY) return false;
-  if (!styleVisible(el)) return false;
-  if (check.uncovered) return inViewport(r) && uncovered(el, check.ignore ?? null);
-  return true;
+  return styleVisible(el);
+}
+
+/** On screen now, with nothing drawn over it: for fills nobody clicked and for the field a click started from. */
+export function inSight(el: HTMLInputElement, ignore: Element | null): boolean {
+  return fieldVisible(el) && inViewport(el.getBoundingClientRect()) && uncovered(el, ignore);
+}
+
+/** The CSS zoom of everything above `el`, across shadow roots. */
+export function zoomAbove(el: Element): number {
+  let zoom = 1;
+  for (let n = parentOf(el); n; n = parentOf(n)) zoom *= Number.parseFloat(getComputedStyle(n).zoom) || 1;
+  return zoom;
+}
+
+/** The zoom `el` is drawn at, its own included. */
+export function zoomOf(el: Element): number {
+  return zoomAbove(el) * (Number.parseFloat(getComputedStyle(el).zoom) || 1);
 }
 
 /** One-character code boxes are small; they only need to be there and readable. */

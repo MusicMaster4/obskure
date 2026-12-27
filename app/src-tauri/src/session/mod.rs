@@ -13,7 +13,7 @@ mod flows;
 mod ops;
 mod state;
 
-pub use flows::EnrollmentView;
+pub use flows::{EnrollmentView, NewKey};
 pub use state::{AppState, Phase};
 
 use crate::clipboard::Clipboard;
@@ -70,14 +70,17 @@ pub struct Session {
     inner: Mutex<Inner>,
     returned: Condvar,
     published: Mutex<Option<AppState>>,
+    /// When `confirm_code` last succeeded. Loosening `codeForSecrets` spends it, so
+    /// switching the gate off takes a code like the secrets it guards.
+    code_grant: Mutex<Option<u64>>,
 }
 
 pub(crate) enum Stage {
     Onboarding,
     /// A vault file exists but cannot be read.
     Broken(CoreError),
-    Locked(LockedVault),
-    Code(PendingVault),
+    Locked(Box<LockedVault>),
+    Code(Box<PendingVault>),
     Unlocked(Box<Vault>),
     /// Checked out by slow work.
     Busy(Phase),
@@ -152,8 +155,8 @@ const DEFAULT_LOCK_MINUTES: u32 = 10;
 
 fn lock_stage(stage: Stage) -> Stage {
     match stage {
-        Stage::Unlocked(v) => Stage::Locked(v.lock()),
-        Stage::Code(p) => Stage::Locked(p.lock()),
+        Stage::Unlocked(v) => Stage::Locked(Box::new(v.lock())),
+        Stage::Code(p) => Stage::Locked(Box::new(p.lock())),
         other => other,
     }
 }
@@ -167,7 +170,9 @@ pub(crate) struct Lease<'a> {
 
 impl Lease<'_> {
     fn stage(&mut self) -> &mut Stage {
-        self.stage.as_mut().expect("lease holds a stage until finished")
+        self.stage
+            .as_mut()
+            .expect("lease holds a stage until finished")
     }
 
     fn finish(mut self, stage: Stage) {
@@ -187,7 +192,7 @@ impl Drop for Lease<'_> {
 impl Session {
     pub fn new(parts: Parts) -> Session {
         let stage = match LockedVault::open(&parts.env, &parts.vault_path) {
-            Ok(locked) => Stage::Locked(locked),
+            Ok(locked) => Stage::Locked(Box::new(locked)),
             Err(CoreError::Io(std::io::ErrorKind::NotFound)) => Stage::Onboarding,
             Err(e) => Stage::Broken(e),
         };
@@ -215,6 +220,7 @@ impl Session {
             }),
             returned: Condvar::new(),
             published: Mutex::new(None),
+            code_grant: Mutex::new(None),
         };
         let mut g = session.inner();
         session.set_stage(&mut g, stage);
@@ -328,6 +334,7 @@ impl Session {
         g.setup = None;
         g.restore = None;
         g.import = None;
+        *self.code_grant.lock().unwrap_or_else(|p| p.into_inner()) = None;
         let was = g.stage.phase();
         let fx = if let Stage::Busy(phase) = g.stage {
             // The vault closes when the work returns it. Report it locked already.

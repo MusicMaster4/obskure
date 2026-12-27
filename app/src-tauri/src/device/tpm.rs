@@ -15,10 +15,10 @@ use windows::Win32::Security::Cryptography::{
     NCryptCreatePersistedKey, NCryptDecrypt, NCryptDeleteKey, NCryptEncrypt, NCryptExportKey,
     NCryptFinalizeKey, NCryptFreeObject, NCryptOpenKey, NCryptOpenStorageProvider,
     NCryptSetProperty, BCRYPT_OAEP_PADDING_INFO, BCRYPT_RSAPUBLIC_BLOB, BCRYPT_RSA_ALGORITHM,
-    BCRYPT_SHA256_ALGORITHM, CERT_KEY_SPEC, MS_PLATFORM_CRYPTO_PROVIDER,
-    NCRYPT_ALLOW_DECRYPT_FLAG, NCRYPT_EXPORT_POLICY_PROPERTY, NCRYPT_FLAGS, NCRYPT_HANDLE,
-    NCRYPT_KEY_HANDLE, NCRYPT_KEY_USAGE_PROPERTY, NCRYPT_LENGTH_PROPERTY, NCRYPT_PAD_OAEP_FLAG,
-    NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG,
+    BCRYPT_SHA256_ALGORITHM, CERT_KEY_SPEC, MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_ALLOW_DECRYPT_FLAG,
+    NCRYPT_EXPORT_POLICY_PROPERTY, NCRYPT_FLAGS, NCRYPT_HANDLE, NCRYPT_KEY_HANDLE,
+    NCRYPT_KEY_USAGE_PROPERTY, NCRYPT_LENGTH_PROPERTY, NCRYPT_PAD_OAEP_FLAG, NCRYPT_PROV_HANDLE,
+    NCRYPT_SILENT_FLAG,
 };
 use zeroize::Zeroizing;
 
@@ -59,8 +59,15 @@ fn open_key(prov: &Prov, name: &str) -> windows::core::Result<Option<Key>> {
     let mut handle = NCRYPT_KEY_HANDLE::default();
     let name = HSTRING::from(name);
     // SAFETY: `handle` receives a new key handle, owned right after.
-    let opened =
-        unsafe { NCryptOpenKey(prov.0, &mut handle, &name, CERT_KEY_SPEC(0), NCRYPT_SILENT_FLAG) };
+    let opened = unsafe {
+        NCryptOpenKey(
+            prov.0,
+            &mut handle,
+            &name,
+            CERT_KEY_SPEC(0),
+            NCRYPT_SILENT_FLAG,
+        )
+    };
     match opened {
         Ok(()) => Ok(Some(Key(handle))),
         Err(e) if e.code() == NTE_BAD_KEYSET => Ok(None),
@@ -70,7 +77,14 @@ fn open_key(prov: &Prov, name: &str) -> windows::core::Result<Option<Key>> {
 
 fn set_u32(key: &Key, property: windows::core::PCWSTR, value: u32) -> windows::core::Result<()> {
     // SAFETY: the key handle is live; the value is a 4-byte DWORD as the property expects.
-    unsafe { NCryptSetProperty(key.handle(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
+    unsafe {
+        NCryptSetProperty(
+            key.handle(),
+            property,
+            &value.to_le_bytes(),
+            NCRYPT_SILENT_FLAG,
+        )
+    }
 }
 
 fn create_key(prov: &Prov, name: &str) -> windows::core::Result<Key> {
@@ -101,7 +115,15 @@ fn public_blob(key: &Key) -> windows::core::Result<Vec<u8>> {
     let mut len = 0u32;
     // SAFETY: a size query with no output buffer, then a call with a buffer of that size.
     unsafe {
-        NCryptExportKey(key.0, None, BCRYPT_RSAPUBLIC_BLOB, None, None, &mut len, NCRYPT_SILENT_FLAG)
+        NCryptExportKey(
+            key.0,
+            None,
+            BCRYPT_RSAPUBLIC_BLOB,
+            None,
+            None,
+            &mut len,
+            NCRYPT_SILENT_FLAG,
+        )
     }?;
     let mut out = vec![0u8; len as usize];
     unsafe {
@@ -127,9 +149,24 @@ fn oaep() -> BCRYPT_OAEP_PADDING_INFO {
     }
 }
 
+/// From the TPM itself, for a blob sealed by another key: `TPM_RC_VALUE` when OAEP
+/// decoding fails, `TPM_RC_SIZE` when the blob is larger than this key's modulus. The
+/// parameter and handle number bits vary with the command, so they are masked off.
+const TPM_RC_VALUE: i32 = 0x8028_0084_u32 as i32;
+const TPM_RC_SIZE: i32 = 0x8028_0095_u32 as i32;
+const TPM_RC_NUMBER_BITS: i32 = 0x0F40;
+
 /// Errors that mean this key cannot open the blob at all, as opposed to a busy TPM.
 fn not_here(code: HRESULT) -> bool {
-    [NTE_BAD_DATA, NTE_BAD_KEY, NTE_BAD_KEYSET, NTE_INVALID_PARAMETER, NTE_NO_KEY].contains(&code)
+    [
+        NTE_BAD_DATA,
+        NTE_BAD_KEY,
+        NTE_BAD_KEYSET,
+        NTE_INVALID_PARAMETER,
+        NTE_NO_KEY,
+    ]
+    .contains(&code)
+        || [TPM_RC_VALUE, TPM_RC_SIZE].contains(&(code.0 & !TPM_RC_NUMBER_BITS))
 }
 
 /// A TPM key, opened once and used for the life of the process.
@@ -176,8 +213,9 @@ impl TpmDevice {
         let raw = key.0;
         // NCryptDeleteKey frees the handle itself.
         std::mem::forget(key);
-        // SAFETY: a live key handle, consumed by the call.
-        unsafe { NCryptDeleteKey(raw, NCRYPT_SILENT_FLAG.0) }?;
+        // SAFETY: a live key handle, consumed by the call. The platform provider refuses
+        // NCRYPT_SILENT_FLAG here.
+        unsafe { NCryptDeleteKey(raw, 0) }?;
         Ok(true)
     }
 
@@ -192,10 +230,26 @@ impl TpmDevice {
         let info = Some(&padding as *const BCRYPT_OAEP_PADDING_INFO as *const c_void);
         let mut len = 0u32;
         // SAFETY: `padding` outlives both calls; the second gets a buffer of the queried size.
-        unsafe { NCryptEncrypt(key.0, Some(plain), info, None, &mut len, NCRYPT_PAD_OAEP_FLAG) }?;
+        unsafe {
+            NCryptEncrypt(
+                key.0,
+                Some(plain),
+                info,
+                None,
+                &mut len,
+                NCRYPT_PAD_OAEP_FLAG,
+            )
+        }?;
         let mut out = vec![0u8; len as usize];
         unsafe {
-            NCryptEncrypt(key.0, Some(plain), info, Some(&mut out), &mut len, NCRYPT_PAD_OAEP_FLAG)
+            NCryptEncrypt(
+                key.0,
+                Some(plain),
+                info,
+                Some(&mut out),
+                &mut len,
+                NCRYPT_PAD_OAEP_FLAG,
+            )
         }?;
         out.truncate(len as usize);
         Ok(out)
@@ -225,7 +279,8 @@ impl DeviceKey for TpmDevice {
     }
 
     fn seal(&self, secret: &DeviceSecret) -> Result<Vec<u8>, DeviceError> {
-        self.encrypt(secret.expose()).map_err(|_| DeviceError::Unavailable)
+        self.encrypt(secret.expose())
+            .map_err(|_| DeviceError::Unavailable)
     }
 
     fn unseal(&self, sealed: &[u8]) -> Result<DeviceSecret, DeviceError> {
@@ -251,7 +306,11 @@ mod tests {
             eprintln!("no TPM: skipped");
             return;
         }
-        let name = format!("Obskure Test {} {}", std::process::id(), super::super::hex(&rand4()));
+        let name = format!(
+            "Obskure Test {} {}",
+            std::process::id(),
+            super::super::hex(&rand4())
+        );
         struct Cleanup<'a>(&'a str);
         impl Drop for Cleanup<'_> {
             fn drop(&mut self) {
@@ -273,7 +332,10 @@ mod tests {
         let mut tampered = sealed.clone();
         tampered[100] ^= 1;
         assert_eq!(device.unseal(&tampered).err(), Some(DeviceError::NotHere));
-        assert_eq!(device.unseal(&sealed[..255]).err(), Some(DeviceError::NotHere));
+        assert_eq!(
+            device.unseal(&sealed[..255]).err(),
+            Some(DeviceError::NotHere)
+        );
 
         // Opening again finds the same key, so the same id.
         let again = TpmDevice::open_or_create(&name).unwrap();
@@ -286,6 +348,26 @@ mod tests {
         // A new key under the same name cannot open the old blob.
         let fresh = TpmDevice::open_or_create(&name).unwrap();
         assert_eq!(fresh.unseal(&sealed).err(), Some(DeviceError::NotHere));
+    }
+
+    #[test]
+    fn foreign_blob_errors_mean_not_here() {
+        assert!(not_here(HRESULT(TPM_RC_VALUE)));
+        assert!(
+            not_here(HRESULT(TPM_RC_SIZE)),
+            "a blob above this key's modulus"
+        );
+        assert!(
+            not_here(HRESULT(0x8028_01D5_u32 as i32)),
+            "size, with a parameter number"
+        );
+        assert!(
+            not_here(HRESULT(0x8028_01C4_u32 as i32)),
+            "with a parameter number"
+        );
+        // TPM_RC_LOCKOUT and a TBS error are a busy TPM, not a foreign blob.
+        assert!(!not_here(HRESULT(0x8028_0921_u32 as i32)));
+        assert!(!not_here(HRESULT(0x8028_4001_u32 as i32)));
     }
 
     fn rand4() -> [u8; 4] {

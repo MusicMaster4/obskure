@@ -29,10 +29,19 @@ pub struct Paths {
     pub instance: String,
 }
 
-/// Debug-only overrides, read once at startup.
+/// Debug-only overrides, read once at startup. Release builds never read them.
 #[derive(Debug, Clone, Default)]
 pub struct Overrides {
     pub data_dir: Option<OsString>,
+    /// `OBSKURE_PIPE`: the pipe to serve, as the debug host accepts it.
+    pub pipe: Option<String>,
+    /// `OBSKURE_CDP_PORT`: lets tests drive the WebView over the DevTools protocol.
+    pub cdp_port: Option<u16>,
+    /// `OBSKURE_TEST_DIR`: dialogs, the clipboard and the shell talk to files here.
+    pub test_dir: Option<PathBuf>,
+    /// `OBSKURE_WINDOW=offscreen`: the window opens out of sight, unfocused, without a
+    /// taskbar button or tray icon.
+    pub offscreen: bool,
 }
 
 impl Overrides {
@@ -40,8 +49,15 @@ impl Overrides {
         if !debug {
             return Overrides::default();
         }
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         Overrides {
             data_dir: std::env::var_os("OBSKURE_DATA_DIR").filter(|v| !v.is_empty()),
+            pipe: var("OBSKURE_PIPE").filter(|p| p.starts_with(r"\\.\pipe\")),
+            cdp_port: var("OBSKURE_CDP_PORT").and_then(|p| p.parse().ok()),
+            test_dir: var("OBSKURE_TEST_DIR")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute()),
+            offscreen: var("OBSKURE_WINDOW").as_deref() == Some("offscreen"),
         }
     }
 }
@@ -53,7 +69,12 @@ impl Paths {
         Self::build(debug, overrides, &roaming, &local)
     }
 
-    fn build(debug: bool, overrides: &Overrides, roaming: &Path, local: &Path) -> io::Result<Paths> {
+    fn build(
+        debug: bool,
+        overrides: &Overrides,
+        roaming: &Path,
+        local: &Path,
+    ) -> io::Result<Paths> {
         let (data_dir, local_dir, device_key, instance) = match (debug, &overrides.data_dir) {
             (false, _) => (
                 roaming.join("Obskure"),
@@ -115,8 +136,22 @@ mod tests {
     fn build(debug: bool, dir: Option<&str>) -> io::Result<Paths> {
         let overrides = Overrides {
             data_dir: dir.map(OsString::from),
+            ..Overrides::default()
         };
         Paths::build(debug, &overrides, Path::new(r"C:\R"), Path::new(r"C:\L"))
+    }
+
+    #[test]
+    fn release_reads_no_variables() {
+        std::env::set_var("OBSKURE_CDP_PORT", "9222");
+        std::env::set_var("OBSKURE_WINDOW", "offscreen");
+        let release = Overrides::from_env(false);
+        let debug = Overrides::from_env(true);
+        std::env::remove_var("OBSKURE_CDP_PORT");
+        std::env::remove_var("OBSKURE_WINDOW");
+        assert!(release.cdp_port.is_none() && !release.offscreen && release.data_dir.is_none());
+        assert_eq!(debug.cdp_port, Some(9222));
+        assert!(debug.offscreen);
     }
 
     #[test]
@@ -142,7 +177,10 @@ mod tests {
         let tag = short_hash(r"C:\tmp\a");
         assert_eq!(t.device_key, format!("Obskure Dev Device {tag}"));
         assert_eq!(t.instance, format!("dev.obskure.app.dev.{tag}"));
-        assert_ne!(build(true, Some(r"C:\tmp\b")).unwrap().device_key, t.device_key);
+        assert_ne!(
+            build(true, Some(r"C:\tmp\b")).unwrap().device_key,
+            t.device_key
+        );
         assert!(build(true, Some("relative")).is_err());
     }
 }

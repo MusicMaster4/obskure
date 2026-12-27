@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DELAYS, MISSING_WAIT, OFFLINE_WAIT, Reconnect, type RetryState } from "../../src/background/reconnect";
+import { DELAYS, MISSING_WAIT, OFFLINE_WAIT, Reconnect, STABLE_MS, type RetryState } from "../../src/background/reconnect";
 
 function setup() {
   let now = 1_000_000;
@@ -45,14 +45,34 @@ describe("reconnect", () => {
     expect(t.connects.length).toBe(DELAYS.length + 3);
   });
 
-  test("an answer resets the delays", () => {
+  test("an answer cancels the pending retry, and a link that then stays up starts the delays over", () => {
     const t = setup();
     t.r.linkEnded({ answered: true, offline: false, missing: false });
     t.r.linkEnded({ answered: true, offline: false, missing: false });
     expect(t.r.state.attempt).toBe(2);
     t.r.answered();
-    expect(t.r.state).toEqual({ attempt: 0, retryAt: 0, auto: false });
+    expect(t.r.state).toEqual({ attempt: 2, retryAt: 0, auto: false });
     expect(t.scheduled.at(-1)).toBeNull();
+    t.advance(STABLE_MS);
+    t.drop();
+    t.r.linkEnded({ answered: true, offline: false, missing: false });
+    expect(t.scheduled.at(-1)).toBe(t.now + DELAYS[0]!);
+  });
+
+  test("an app that answers and drops again at once backs off instead of restarting every second", () => {
+    const t = setup();
+    t.r.demand(true);
+    const waits: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      t.r.answered();
+      t.advance(200);
+      t.drop();
+      t.r.linkEnded({ answered: true, offline: false, missing: false });
+      waits.push(t.scheduled.at(-1)! - t.now);
+      t.advance(waits.at(-1)!);
+      t.r.fire();
+    }
+    expect(waits).toEqual(DELAYS.slice(0, 6));
   });
 
   test("offline waits for demand, and pages may only ask once a minute", () => {

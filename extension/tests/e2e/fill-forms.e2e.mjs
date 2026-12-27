@@ -2,7 +2,7 @@
 // get the one-time code, and a successful submit offers to save or update.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { humanClick, ITEMS, launch, openMenuAt, pick, shown, until, valueOf, waitValue } from "./support.mjs";
+import { barOn, humanClick, ITEMS, launch, openMenuAt, pick, shown, until, valueOf, waitValue } from "./support.mjs";
 
 const { github } = ITEMS;
 let b;
@@ -57,13 +57,6 @@ test("one box per digit, in Spanish", async () => {
   await until(async () => (await page.$$eval("input", (els) => els.map((e) => e.value).join(""))) === github.otp, 6000, "digits");
   await page.close();
 });
-
-async function barOn(page) {
-  return until(async () => {
-    const bars = await shown(page, "bar");
-    return bars.length && bars[0].text.includes("?") ? bars[0] : null;
-  }, 8000, "save bar");
-}
 
 test("a new login is offered for saving after the page that follows", async () => {
   const page = await open("https://login.example/dark.html");

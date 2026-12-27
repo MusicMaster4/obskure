@@ -36,7 +36,7 @@ impl Setup {
     }
 
     fn begin_with(env: &Env, password: &str, params: KdfParams) -> Result<Setup> {
-        if strength::score(password) < MASTER_MIN_SCORE {
+        if strength::master_score(password) < MASTER_MIN_SCORE {
             return Err(Error::WeakPassword);
         }
         let fresh = Fresh::derive(password, params)?;

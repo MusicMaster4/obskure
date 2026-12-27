@@ -1,7 +1,9 @@
 use super::*;
 use crate::clipboard::fake::FakeBoard;
 use crate::error::Code;
-use obskure_core::{Clock, CodePolicy, ManualClock, MemoryDevice, PairingKey, RevealField, SettingsPatch, Totp};
+use obskure_core::{
+    Clock, CodePolicy, ManualClock, MemoryDevice, PairingKey, RevealField, SettingsPatch, Totp,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex as StdMutex;
 
@@ -19,7 +21,10 @@ impl Recorder {
 
 impl Sink for Recorder {
     fn state(&self, state: &AppState) {
-        self.0.lock().unwrap().push(format!("state:{:?}", state.phase).to_lowercase());
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("state:{:?}", state.phase).to_lowercase());
     }
     fn items(&self) {
         self.0.lock().unwrap().push("items".into());
@@ -50,19 +55,30 @@ impl Drop for Rig {
 fn scratch(name: &str) -> PathBuf {
     let mut bytes = [0u8; 6];
     getrandom::fill(&mut bytes).unwrap();
-    let dir = std::env::temp_dir().join(format!("obskure-session-{name}-{}", crate::device::hex(&bytes)));
+    let dir = std::env::temp_dir().join(format!(
+        "obskure-session-{name}-{}",
+        crate::device::hex(&bytes)
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 fn rig_at(dir: PathBuf, clock: Arc<ManualClock>) -> Rig {
-    let device = Arc::new(MemoryDevice::new("memory:test"));
+    rig_on(dir, clock, Arc::new(MemoryDevice::new("memory:test")))
+}
+
+/// A rig on a given computer, so a second session can open the first one's vault.
+fn rig_on(dir: PathBuf, clock: Arc<ManualClock>, device: Arc<MemoryDevice>) -> Rig {
     let env = Env::new(device, clock.clone());
     let idle = Arc::new(AtomicU64::new(0));
     let board = Arc::new(FakeBoard::default());
     let events = Arc::new(Recorder::default());
     let idle_read = idle.clone();
-    let clipboard = Arc::new(Clipboard::new(Box::new(board.clone()), clock.clone(), Box::new(|_| {})));
+    let clipboard = Arc::new(Clipboard::new(
+        Box::new(board.clone()),
+        clock.clone(),
+        Box::new(|_| {}),
+    ));
     let session = Session::new(Parts {
         env,
         vault_path: dir.join("vault.obskure"),
@@ -91,7 +107,10 @@ fn rig(name: &str) -> Rig {
 fn onboard(r: &Rig) -> (Totp, String) {
     let view = r.session.setup_begin(PASSWORD).unwrap();
     let totp = Totp::parse(view.secret()).unwrap();
-    let key = r.session.setup_confirm(&totp.code(r.clock.now_ms())).unwrap();
+    let key = r
+        .session
+        .setup_confirm(&totp.code(r.clock.now_ms()))
+        .unwrap();
     let groups = key.groups.as_strs();
     let answers = [groups[key.ask[0]], groups[key.ask[1]]];
     r.session.setup_finish(answers).unwrap();
@@ -127,28 +146,49 @@ fn login(r: &Rig) -> String {
 fn onboarding_checks_every_step() {
     let r = rig("onboard");
     assert_eq!(r.session.state().phase, Phase::Onboarding);
-    assert_eq!(code(r.session.setup_confirm("123456").unwrap_err()), Code::Expired);
+    assert_eq!(
+        code(r.session.setup_confirm("123456").err().unwrap()),
+        Code::Expired
+    );
     let view = r.session.setup_begin(PASSWORD).unwrap();
     let totp = Totp::parse(view.secret()).unwrap();
     let now = r.clock.now_ms();
-    let wrong = if totp.code(now) == "000000" { "111111" } else { "000000" };
-    assert_eq!(code(r.session.setup_confirm(wrong).unwrap_err()), Code::WrongCode);
+    let wrong = if totp.code(now) == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    assert_eq!(
+        code(r.session.setup_confirm(wrong).err().unwrap()),
+        Code::WrongCode
+    );
     let key = r.session.setup_confirm(&totp.code(now)).unwrap();
-    assert_eq!(code(r.session.setup_finish(["AAAA", "BBBB"]).unwrap_err()), Code::WrongAnswer);
+    assert_eq!(
+        code(r.session.setup_finish(["AAAA", "BBBB"]).unwrap_err()),
+        Code::WrongAnswer
+    );
     assert_eq!(r.session.state().phase, Phase::Onboarding);
     let groups = key.groups.as_strs();
     r.events.take();
-    r.session.setup_finish([groups[key.ask[0]], groups[key.ask[1]]]).unwrap();
+    r.session
+        .setup_finish([groups[key.ask[0]], groups[key.ask[1]]])
+        .unwrap();
     assert_eq!(r.session.state().phase, Phase::Unlocked);
     assert_eq!(r.events.take(), ["opened", "items", "state:unlocked"]);
     assert!(r.dir.join("vault.obskure").is_file());
-    assert_eq!(code(r.session.setup_begin(PASSWORD).unwrap_err()), Code::Invalid);
+    assert_eq!(
+        code(r.session.setup_begin(PASSWORD).err().unwrap()),
+        Code::Invalid
+    );
 }
 
 #[test]
 fn weak_passwords_are_refused() {
     let r = rig("weak");
-    assert_eq!(code(r.session.setup_begin("password").err().unwrap()), Code::WeakPassword);
+    assert_eq!(
+        code(r.session.setup_begin("password").err().unwrap()),
+        Code::WeakPassword
+    );
 }
 
 #[test]
@@ -156,7 +196,9 @@ fn lock_and_unlock_take_password_then_code() {
     let r = rig("unlock");
     let (totp, _) = onboard(&r);
     let id = login(&r);
-    r.session.copy(&id, obskure_core::CopyField::Password).unwrap();
+    r.session
+        .copy(&id, obskure_core::CopyField::Password)
+        .unwrap();
     assert_eq!(r.board.text(), Some(("hunter2-hunter2".into(), true)));
     r.events.take();
 
@@ -164,12 +206,22 @@ fn lock_and_unlock_take_password_then_code() {
     assert_eq!(r.events.take(), ["locked", "state:locked"]);
     assert_eq!(r.board.text(), None, "lock clears the clipboard");
     assert_eq!(code(r.session.list_items().unwrap_err()), Code::Locked);
-    assert_eq!(code(r.session.verify_code("123456").unwrap_err()), Code::Expired);
+    assert_eq!(
+        code(r.session.verify_code("123456").unwrap_err()),
+        Code::Expired
+    );
 
-    assert_eq!(code(r.session.unlock("wrong password").unwrap_err()), Code::WrongPassword);
+    assert_eq!(
+        code(r.session.unlock("wrong password").unwrap_err()),
+        Code::WrongPassword
+    );
     r.session.unlock(PASSWORD).unwrap();
     assert_eq!(r.session.state().phase, Phase::Code);
-    assert_eq!(code(r.session.list_items().unwrap_err()), Code::Locked, "no items before the code");
+    assert_eq!(
+        code(r.session.list_items().unwrap_err()),
+        Code::Locked,
+        "no items before the code"
+    );
     assert_eq!(code(r.session.unlock(PASSWORD).unwrap_err()), Code::Invalid);
     r.session.verify_code(&next_code(&r, &totp)).unwrap();
     assert_eq!(r.session.list_items().unwrap().len(), 1);
@@ -184,14 +236,21 @@ fn five_wrong_codes_go_back_to_the_password() {
     r.session.lock();
     r.session.unlock(PASSWORD).unwrap();
     let right = totp.code(r.clock.now_ms());
-    let wrong = if right == "000000" { "111111" } else { "000000" };
+    let wrong = if right == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
     for left in (1..5).rev() {
         let e = r.session.verify_code(wrong).unwrap_err();
         assert_eq!(code(e), Code::WrongCode);
         assert_eq!(serde_json::to_value(e).unwrap()["left"], left);
         assert_eq!(r.session.state().phase, Phase::Code);
     }
-    assert_eq!(code(r.session.verify_code(wrong).unwrap_err()), Code::WrongCode);
+    assert_eq!(
+        code(r.session.verify_code(wrong).unwrap_err()),
+        Code::WrongCode
+    );
     assert_eq!(r.session.state().phase, Phase::Locked);
     unlock(&r, &totp);
     assert_eq!(r.session.state().phase, Phase::Unlocked);
@@ -234,7 +293,10 @@ fn idle_time_locks_the_vault() {
     r.session.tick();
     let state = r.session.state();
     assert_eq!(state.phase, Phase::Locked);
-    assert_eq!(state.lock_seconds, 60, "the vault's setting is kept while locked");
+    assert_eq!(
+        state.lock_seconds, 60,
+        "the vault's setting is kept while locked"
+    );
     assert_eq!(state.lock_at, None);
 }
 
@@ -244,7 +306,10 @@ fn wrong_passwords_are_throttled() {
     onboard(&r);
     r.session.lock();
     for _ in 0..5 {
-        assert_eq!(code(r.session.unlock("nope nope").unwrap_err()), Code::WrongPassword);
+        assert_eq!(
+            code(r.session.unlock("nope nope").unwrap_err()),
+            Code::WrongPassword
+        );
     }
     let e = r.session.unlock("nope nope").unwrap_err();
     assert!(matches!(code(e), Code::WrongPassword | Code::Throttled));
@@ -265,8 +330,18 @@ fn secrets_need_a_code_per_the_setting() {
     // five_minutes (default): fine right after unlocking, a code after five minutes.
     r.session.reveal(&id, RevealField::Password).unwrap();
     r.clock.advance(5 * 60_000 + 1);
-    assert_eq!(code(r.session.reveal(&id, RevealField::Password).unwrap_err()), Code::CodeRequired);
-    assert_eq!(code(r.session.copy(&id, obskure_core::CopyField::Password).unwrap_err()), Code::CodeRequired);
+    assert_eq!(
+        code(r.session.reveal(&id, RevealField::Password).unwrap_err()),
+        Code::CodeRequired
+    );
+    assert_eq!(
+        code(
+            r.session
+                .copy(&id, obskure_core::CopyField::Password)
+                .unwrap_err()
+        ),
+        Code::CodeRequired
+    );
     assert_eq!(r.board.text(), None);
     r.session.confirm_code(&next_code(&r, &totp)).unwrap();
     r.session.reveal(&id, RevealField::Password).unwrap();
@@ -276,18 +351,102 @@ fn secrets_need_a_code_per_the_setting() {
         ..Default::default()
     };
     r.session.set_vault_settings(&always).unwrap();
-    assert_eq!(code(r.session.reveal(&id, RevealField::Password).unwrap_err()), Code::CodeRequired);
+    assert_eq!(
+        code(r.session.reveal(&id, RevealField::Password).unwrap_err()),
+        Code::CodeRequired
+    );
     r.session.confirm_code(&next_code(&r, &totp)).unwrap();
     r.session.reveal(&id, RevealField::Password).unwrap();
-    assert_eq!(code(r.session.reveal(&id, RevealField::Password).unwrap_err()), Code::CodeRequired, "one reveal per code");
+    assert_eq!(
+        code(r.session.reveal(&id, RevealField::Password).unwrap_err()),
+        Code::CodeRequired,
+        "one reveal per code"
+    );
 
     let unlock_only = SettingsPatch {
         code_for_secrets: Some(CodePolicy::UnlockOnly),
         ..Default::default()
     };
+    r.session.confirm_code(&next_code(&r, &totp)).unwrap();
     r.session.set_vault_settings(&unlock_only).unwrap();
     r.clock.advance(60 * 60_000);
     r.session.reveal(&id, RevealField::Password).unwrap();
+}
+
+#[test]
+fn loosening_the_code_setting_takes_a_code() {
+    let r = rig("loosen");
+    let (totp, _) = onboard(&r);
+    let policy = |p| SettingsPatch {
+        code_for_secrets: Some(p),
+        ..Default::default()
+    };
+    let refused = |p| {
+        r.session
+            .set_vault_settings(&policy(p))
+            .err()
+            .map(|e| e.code())
+    };
+    // Right after unlocking, by someone at the open vault or a script in the page.
+    assert_eq!(refused(CodePolicy::UnlockOnly), Some(Code::CodeRequired));
+    // Tightening never asks.
+    r.session
+        .set_vault_settings(&policy(CodePolicy::Always))
+        .unwrap();
+    assert_eq!(refused(CodePolicy::FiveMinutes), Some(Code::CodeRequired));
+    r.session.confirm_code(&next_code(&r, &totp)).unwrap();
+    r.session
+        .set_vault_settings(&policy(CodePolicy::FiveMinutes))
+        .unwrap();
+    assert_eq!(
+        refused(CodePolicy::UnlockOnly),
+        Some(Code::CodeRequired),
+        "a code is spent by one change"
+    );
+    r.session.confirm_code(&next_code(&r, &totp)).unwrap();
+    r.clock.advance(60_001);
+    assert_eq!(
+        refused(CodePolicy::UnlockOnly),
+        Some(Code::CodeRequired),
+        "a code confirmed over a minute ago"
+    );
+    r.session.confirm_code(&next_code(&r, &totp)).unwrap();
+    r.session.lock();
+    unlock(&r, &totp);
+    assert_eq!(
+        refused(CodePolicy::UnlockOnly),
+        Some(Code::CodeRequired),
+        "locking forgets a confirmed code"
+    );
+    assert_eq!(
+        r.session.vault_settings().unwrap().code_for_secrets,
+        CodePolicy::FiveMinutes
+    );
+    // Other settings never ask.
+    let other = SettingsPatch {
+        clipboard_seconds: Some(60),
+        ..Default::default()
+    };
+    r.session.set_vault_settings(&other).unwrap();
+}
+
+#[test]
+fn turning_autofill_on_tells_the_extension() {
+    let r = rig("autofill");
+    onboard(&r);
+    r.events.take();
+    let other = SettingsPatch {
+        clipboard_seconds: Some(60),
+        ..Default::default()
+    };
+    r.session.set_vault_settings(&other).unwrap();
+    assert!(!r.events.take().contains(&"items".to_string()));
+    let autofill = SettingsPatch {
+        autofill: Some(true),
+        ..Default::default()
+    };
+    r.session.set_vault_settings(&autofill).unwrap();
+    assert!(r.events.take().contains(&"items".to_string()));
 }
 
 #[test]
@@ -296,7 +455,10 @@ fn copy_text_only_while_onboarding_or_open() {
     r.session.copy_text("ABCD-EFGH").unwrap();
     assert_eq!(r.board.text(), Some(("ABCD-EFGH".into(), true)));
     assert_eq!(code(r.session.copy_text("").unwrap_err()), Code::Invalid);
-    assert_eq!(code(r.session.copy_text(&"x".repeat(4097)).unwrap_err()), Code::Invalid);
+    assert_eq!(
+        code(r.session.copy_text(&"x".repeat(4097)).unwrap_err()),
+        Code::Invalid
+    );
     onboard(&r);
     r.session.lock();
     assert_eq!(code(r.session.copy_text("x").unwrap_err()), Code::Locked);
@@ -310,18 +472,34 @@ fn lock_during_slow_work_applies_when_it_returns() {
     r.session.unlock(PASSWORD).unwrap();
     // Check the stage out by hand, as slow work would.
     let lease = r.session.lease(|_| true, ApiError::INVALID).unwrap();
-    assert_eq!(r.session.state().phase, Phase::Code, "state() does not wait");
+    assert_eq!(
+        r.session.state().phase,
+        Phase::Code,
+        "state() does not wait"
+    );
     std::thread::scope(|s| {
         s.spawn(|| r.session.lock());
     });
-    assert_eq!(r.session.state().phase, Phase::Locked, "reported locked at once");
+    assert_eq!(
+        r.session.state().phase,
+        Phase::Locked,
+        "reported locked at once"
+    );
     let locked = LockedVault::open(&r.session.env, &r.session.vault_path).unwrap();
-    let vault = match locked.unlock(PASSWORD).unwrap().verify_code(&next_code(&r, &totp)) {
+    let vault = match locked
+        .unlock(PASSWORD)
+        .unwrap()
+        .verify_code(&next_code(&r, &totp))
+    {
         Ok(v) => v,
         Err(_) => panic!("code"),
     };
     lease.finish(Stage::Unlocked(Box::new(vault)));
-    assert_eq!(r.session.state().phase, Phase::Locked, "the returned vault was locked");
+    assert_eq!(
+        r.session.state().phase,
+        Phase::Locked,
+        "the returned vault was locked"
+    );
     assert_eq!(code(r.session.list_items().unwrap_err()), Code::Locked);
 }
 
@@ -332,7 +510,46 @@ fn a_damaged_file_says_corrupt() {
     let r = rig_at(dir, Arc::new(ManualClock::new(START)));
     assert_eq!(r.session.state().phase, Phase::Locked);
     assert_eq!(code(r.session.unlock(PASSWORD).unwrap_err()), Code::Corrupt);
-    assert_eq!(code(r.session.setup_begin(PASSWORD).err().unwrap()), Code::Invalid);
+    assert_eq!(
+        code(r.session.setup_begin(PASSWORD).err().unwrap()),
+        Code::Invalid
+    );
+}
+
+#[test]
+fn a_file_held_at_startup_opens_once_free() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let device = Arc::new(MemoryDevice::new("memory:held"));
+    let clock = Arc::new(ManualClock::new(START));
+    let first = rig_on(scratch("held"), clock.clone(), device.clone());
+    let (totp, _) = onboard(&first);
+    first.session.lock();
+    // A scanner or a sync tool holds the file, without sharing it, as the app starts.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(first.dir.join("vault.obskure"))
+        .unwrap();
+    let r = rig_on(first.dir.clone(), clock, device);
+    assert_eq!(r.session.state().phase, Phase::Locked);
+    assert_eq!(code(r.session.unlock(PASSWORD).unwrap_err()), Code::Io);
+    drop(held);
+    r.session.unlock(PASSWORD).unwrap();
+    r.session.verify_code(&next_code(&r, &totp)).unwrap();
+    assert!(r.session.is_unlocked());
+}
+
+#[test]
+fn a_damaged_file_that_vanishes_is_not_offered_for_a_new_vault() {
+    let dir = scratch("vanish");
+    std::fs::write(dir.join("vault.obskure"), b"not a vault at all").unwrap();
+    let r = rig_at(dir.clone(), Arc::new(ManualClock::new(START)));
+    std::fs::remove_file(dir.join("vault.obskure")).unwrap();
+    assert_eq!(code(r.session.unlock(PASSWORD).unwrap_err()), Code::Corrupt);
+    assert_eq!(
+        code(r.session.setup_begin(PASSWORD).err().unwrap()),
+        Code::Invalid
+    );
 }
 
 #[test]
@@ -341,11 +558,15 @@ fn recovery_sets_up_a_new_authenticator() {
     let (_old, recovery) = onboard(&r);
     login(&r);
     r.session.lock();
-    let e = r.session.recover_begin(None, PASSWORD, "0000-0000-0000-0000-0000-0000-0000-0000");
+    let e = r
+        .session
+        .recover_begin(None, PASSWORD, "0000-0000-0000-0000-0000-0000-0000-0000");
     assert_eq!(code(e.err().unwrap()), Code::WrongRecoveryKey);
     let view = r.session.recover_begin(None, PASSWORD, &recovery).unwrap();
     let fresh = Totp::parse(view.secret()).unwrap();
-    r.session.recover_confirm(&fresh.code(r.clock.now_ms())).unwrap();
+    r.session
+        .recover_confirm(&fresh.code(r.clock.now_ms()))
+        .unwrap();
     assert_eq!(r.session.state().phase, Phase::Unlocked);
     assert_eq!(r.session.list_items().unwrap().len(), 1);
     r.session.lock();
@@ -361,9 +582,14 @@ fn a_picked_vault_is_restored_during_onboarding_only() {
     let picked = first.dir.join("vault.obskure");
 
     let r = rig_at(scratch("restore"), first.clock.clone());
-    let view = r.session.recover_begin(Some(picked.clone()), PASSWORD, &recovery).unwrap();
+    let view = r
+        .session
+        .recover_begin(Some(picked.clone()), PASSWORD, &recovery)
+        .unwrap();
     let fresh = Totp::parse(view.secret()).unwrap();
-    r.session.recover_confirm(&fresh.code(r.clock.now_ms())).unwrap();
+    r.session
+        .recover_confirm(&fresh.code(r.clock.now_ms()))
+        .unwrap();
     assert_eq!(r.session.list_items().unwrap().len(), 1);
     assert!(r.dir.join("vault.obskure").is_file());
     let e = r.session.recover_begin(Some(picked), PASSWORD, &recovery);
@@ -377,10 +603,21 @@ fn locking_forgets_flows_in_progress() {
     let totp = Totp::parse(view.secret()).unwrap();
     r.session.lock();
     assert_eq!(r.session.state().phase, Phase::Onboarding);
-    assert_eq!(code(r.session.setup_confirm(&totp.code(r.clock.now_ms())).unwrap_err()), Code::Expired);
+    assert_eq!(
+        code(
+            r.session
+                .setup_confirm(&totp.code(r.clock.now_ms()))
+                .err()
+                .unwrap()
+        ),
+        Code::Expired
+    );
     r.session.setup_begin(PASSWORD).unwrap();
     r.session.setup_cancel();
-    assert_eq!(code(r.session.setup_confirm("123456").unwrap_err()), Code::Expired);
+    assert_eq!(
+        code(r.session.setup_confirm("123456").err().unwrap()),
+        Code::Expired
+    );
 }
 
 #[test]

@@ -4,11 +4,22 @@
 use super::{Effects, Phase, Session, Stage};
 use crate::error::{ApiError, ApiResult};
 use obskure_core::{
-    CopyField, Health, HistoryEntry, ImportPreview, ItemInput, ItemSummary, Otp, PairingKey,
-    PairingSummary, RevealField, SettingsPatch, VaultSettings,
+    CodePolicy, CopyField, Error as CoreError, Health, HistoryEntry, ImportPreview, ItemInput,
+    ItemSummary, Otp, PairingKey, PairingSummary, RevealField, SettingsPatch, VaultSettings,
 };
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
+
+/// How long a confirmed code may be spent on loosening `codeForSecrets`.
+const CODE_GRANT_MS: u64 = 60_000;
+
+fn strictness(policy: CodePolicy) -> u8 {
+    match policy {
+        CodePolicy::UnlockOnly => 0,
+        CodePolicy::FiveMinutes => 1,
+        CodePolicy::Always => 2,
+    }
+}
 
 /// How long a copied value stays when the vault is not open to say otherwise.
 const DEFAULT_CLIPBOARD_SECONDS: u32 = 30;
@@ -124,10 +135,42 @@ impl Session {
     }
 
     /// Applies the vault's four settings. The app applies the other two.
+    ///
+    /// Loosening `codeForSecrets` would let secrets out without the code it asks for,
+    /// so it needs a code confirmed within the last minute, spent by the change.
     pub fn set_vault_settings(&self, patch: &SettingsPatch) -> ApiResult<VaultSettings> {
-        let next = self.with_vault(|v, _| v.set_settings(patch).map_err(Into::into))?;
-        self.emit(Effects::STATE);
+        let next = self.with_vault(|v, _| {
+            let now = v.settings().code_for_secrets;
+            let loosens = patch
+                .code_for_secrets
+                .is_some_and(|next| strictness(next) < strictness(now));
+            if loosens && !self.spend_code_grant() {
+                return Err(CoreError::CodeRequired.into());
+            }
+            v.set_settings(patch).map_err(Into::into)
+        })?;
+        // A connected extension reads `autofill` from `status`, which it asks again after
+        // an items push.
+        self.emit(Effects {
+            state: true,
+            items: patch.autofill.is_some(),
+            ..Effects::default()
+        });
         Ok(next)
+    }
+
+    pub(crate) fn grant_code(&self) {
+        let now = self.env.now();
+        *self.code_grant.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
+    }
+
+    fn spend_code_grant(&self) -> bool {
+        let now = self.env.now();
+        self.code_grant
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .is_some_and(|at| now.saturating_sub(at) <= CODE_GRANT_MS)
     }
 
     /// A login typed on a page, from the extension. The vault checks the page address.
@@ -158,7 +201,9 @@ impl Session {
         if !self.is_unlocked() {
             return None;
         }
-        self.with_vault(|v, _| Ok(v.pairing_key(id).ok())).ok().flatten()
+        self.with_vault(|v, _| Ok(v.pairing_key(id).ok()))
+            .ok()
+            .flatten()
     }
 
     pub fn add_pairing(&self, id: &str, name: &str, key: &PairingKey) -> ApiResult<()> {

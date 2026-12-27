@@ -48,6 +48,16 @@ export function keyIcon(): SVGSVGElement {
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) setText(node, text);
   return node;
+}
+
+/**
+ * Text drawn as CSS generated content, never as text nodes: the page can call
+ * window.find("a guess") and learn whether it is on screen, even inside a
+ * closed shadow root, but neither it nor find-in-page searches generated content.
+ */
+export function setText(node: HTMLElement, text: string): void {
+  node.replaceChildren();
+  node.setAttribute("data-t", text);
 }

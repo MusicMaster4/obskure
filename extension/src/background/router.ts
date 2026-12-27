@@ -2,30 +2,32 @@
  * Requests from content scripts. Each one acts for the frame Chrome says sent
  * it: the address is `sender.url`, never anything the page could write.
  */
-import type { ContentMessage, FillReply, MenuReply, WorkerMessage } from "../shared/messages";
+import { isObj } from "../shared/check";
+import { isRatio, type ContentMessage, type FillReply, type MenuReply, type WorkerMessage } from "../shared/messages";
 import { pageAddress } from "../shared/url";
 import { client, demand } from "./app";
 import { ClientError } from "./ops";
 import { answer, captured, rememberUsername, succeeded, topLoaded } from "./saves";
 import { framesMatches } from "./sites";
 import { saveTop } from "./store";
+import type { ContentSender } from "./sender";
 import { frameFor, tab, type FrameInfo } from "./tabs";
 
-export interface ContentSender {
-  tabId: number;
-  frameId: number;
-  documentId: string;
-  url: string;
-}
-
-/** Only our own content scripts, in a web page with a real tab. */
-export function contentSender(s: chrome.runtime.MessageSender): ContentSender | null {
-  if (s.id !== chrome.runtime.id) return null;
-  if (!s.tab || typeof s.tab.id !== "number" || s.tab.id < 0) return null;
-  if (typeof s.frameId !== "number" || s.frameId < 0) return null;
-  if (typeof s.documentId !== "string" || !s.documentId) return null;
-  if (typeof s.url !== "string" || !pageAddress(s.url)) return null;
-  return { tabId: s.tab.id, frameId: s.frameId, documentId: s.documentId, url: s.url };
+/**
+ * A parent page can zoom a frame with CSS until our menu in it is a few
+ * pixels wide, which no check inside the frame can see. The frame then has
+ * another devicePixelRatio than the top. Unknown counts as zoomed.
+ */
+async function zoomedFrame(tabId: number, frameId: number, dpr: number): Promise<boolean> {
+  if (frameId === 0) return false;
+  try {
+    const ask: WorkerMessage = { t: "zoom" };
+    const r: unknown = await chrome.tabs.sendMessage(tabId, ask, { frameId: 0 });
+    const top = isObj(r) && isRatio(r.dpr) ? r.dpr : null;
+    return top === null || Math.abs(dpr / top - 1) > 0.01;
+  } catch {
+    return true;
+  }
 }
 
 const AUTOFILL_MAX = 3;
@@ -69,6 +71,7 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
     }
     case "fill": {
       if (!frame.offered.has(m.id)) return { error: "invalid" } satisfies FillReply;
+      if (await zoomedFrame(s.tabId, s.frameId, m.dpr)) return { error: "invalid" } satisfies FillReply;
       try {
         const c = await client.request("fill", { id: m.id, url: addr.url });
         t.lastFill = { id: m.id, username: c.username, origin: addr.origin, at: Date.now() };
@@ -82,6 +85,7 @@ export async function handleContent(m: ContentMessage, s: ContentSender): Promis
     }
     case "otp": {
       if (!frame.offered.has(m.id)) return { error: "invalid" };
+      if (await zoomedFrame(s.tabId, s.frameId, m.dpr)) return { error: "invalid" };
       try {
         const r = await client.request("otp", { id: m.id, url: addr.url });
         return { code: r.code };

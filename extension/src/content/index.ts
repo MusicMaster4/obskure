@@ -23,7 +23,7 @@ import { Bar } from "./ui/bar";
 import { Host } from "./ui/host";
 import { Menu } from "./ui/menu";
 import { Moons, type MoonTarget } from "./ui/moons";
-import { boxVisible, fieldVisible, inViewport, uncovered } from "./visible";
+import { boxVisible, fieldVisible, inSight } from "./visible";
 
 const SCAN_MS = 250;
 const FULL_WALK_MS = 2000;
@@ -82,12 +82,10 @@ function start() {
   const groupOf = (el: HTMLInputElement) => groups.find((g) => g.fields.some((f) => f.el === el));
   const roleOf = (el: HTMLInputElement) => groupOf(el)?.fields.find((f) => f.el === el)?.role ?? null;
 
-  /** Strict check for a field we are about to fill. */
+  /** Check for a field we are about to fill. Strict: on screen and uncovered, for fills nobody clicked and the field a click started from. */
   const fillable = (el: HTMLInputElement, strict: boolean) => {
     if (el.maxLength === 1) return boxVisible(el);
-    if (!fieldVisible(el)) return false;
-    if (!strict) return true;
-    return !inViewport(el.getBoundingClientRect()) || uncovered(el, host.el);
+    return strict ? inSight(el, host.el) : fieldVisible(el);
   };
 
   function setState(next: ConnState) {
@@ -115,6 +113,19 @@ function start() {
     const targets = roleField(g, "new", "confirm").filter((f) => fillable(f.el, false));
     for (const f of targets) setValue(f.el, password);
     return targets.length > 0;
+  }
+
+  /** A password from the popup's generator: the new-password fields of the focused form, else the focused password field, else any new-password form. */
+  function fillGenerated(password: string): boolean {
+    const focused = lastFocus && lastFocus.isConnected ? lastFocus : null;
+    const g = focused ? groupOf(focused) : undefined;
+    if (g && (g.kind === "signup" || g.kind === "change") && fillNew(g, password)) return true;
+    if (focused && focused.type === "password" && fillable(focused, false)) {
+      setValue(focused, password);
+      return true;
+    }
+    const other = targetGroup(["signup", "change"]);
+    return !!other && fillNew(other, password);
   }
 
   function fillCode(g: Group, code: string): boolean {
@@ -153,11 +164,11 @@ function start() {
     if (!anchor || !g || !fillable(anchor, true)) return menu.close(false);
     menu.close(false);
     if (kind === "otp") {
-      const r = await send({ t: "otp", id: item.id });
+      const r = await send({ t: "otp", id: item.id, dpr: devicePixelRatio });
       if (isObj(r) && isStr(r.code, 16, 4)) fillCode(g, r.code);
       return;
     }
-    const r = await send({ t: "fill", id: item.id, part: partFor(g) });
+    const r = await send({ t: "fill", id: item.id, part: partFor(g), dpr: devicePixelRatio });
     if (!isObj(r) || !fillable(anchor, true)) return;
     fillLogin(g, { username: isStr(r.username, 1024) ? r.username : undefined, password: isStr(r.password, 4096) ? r.password : undefined }, false, anchor);
   }
@@ -317,8 +328,10 @@ function start() {
     return false;
   };
 
-  function handle(m: WorkerMessage): { filled?: boolean } {
+  function handle(m: WorkerMessage): { filled?: boolean; dpr?: number } {
     switch (m.t) {
+      case "zoom":
+        return { dpr: devicePixelRatio };
       case "state":
         setState(m.state);
         return {};
@@ -330,10 +343,7 @@ function start() {
         return {};
       case "fill": {
         if (m.auto && (!isTop || location.protocol !== "https:")) return { filled: false };
-        if (m.mode === "new") {
-          const g = targetGroup(["signup", "change"]);
-          return { filled: !!g && !!m.password && fillNew(g, m.password) };
-        }
+        if (m.mode === "new") return { filled: !!m.password && fillGenerated(m.password) };
         if (m.mode === "otp") {
           const g = targetGroup(["otp"]);
           return { filled: !!g && !!m.code && fillCode(g, m.code) };
@@ -354,9 +364,20 @@ function start() {
     moons.schedule();
   }, TICK_MS);
 
+  /** The worker ignores pages in the back-forward cache or still prerendering, so speak up again once shown. */
+  const onShown = () => {
+    reported = "";
+    report();
+  };
+  const onPageShow = (e: PageTransitionEvent) => {
+    if (e.persisted) onShown();
+  };
+
   window.addEventListener("focusin", onFocus, true);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("pointerdown", onPointer, true);
+  window.addEventListener("pageshow", onPageShow);
+  document.addEventListener("prerenderingchange", onShown);
   chrome.runtime.onMessage.addListener(onMessage);
 
   /** After the extension reloads, this copy is orphaned: take our UI out of the page. */
@@ -369,6 +390,8 @@ function start() {
     window.removeEventListener("focusin", onFocus, true);
     window.removeEventListener("keydown", onKey, true);
     window.removeEventListener("pointerdown", onPointer, true);
+    window.removeEventListener("pageshow", onPageShow);
+    document.removeEventListener("prerenderingchange", onShown);
     menu.close(false);
     bar.hide();
     host.el.remove();
@@ -377,4 +400,6 @@ function start() {
   rescan();
 }
 
-start();
+// A sandboxed document has an opaque origin and may hold anyone's markup at
+// the site's own address. Stay out; the worker refuses its messages anyway.
+if (window.origin === location.origin) start();

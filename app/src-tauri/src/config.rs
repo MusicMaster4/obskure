@@ -72,7 +72,9 @@ mod tests {
         s.save(&path).unwrap();
         assert_eq!(AppSettings::load(&path), s);
         assert_eq!(
-            fs::read_to_string(&path).unwrap().replace([' ', '\n', '\r'], ""),
+            fs::read_to_string(&path)
+                .unwrap()
+                .replace([' ', '\n', '\r'], ""),
             r#"{"launchAtLogin":true,"autoUpdate":false}"#
         );
 

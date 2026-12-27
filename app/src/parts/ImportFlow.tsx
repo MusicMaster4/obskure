@@ -6,12 +6,14 @@ import { plural } from "../lib/format";
 import "./ImportFlow.css";
 
 interface ImportFlowProps {
+  /** Right after the logins are in. */
+  onAdded?: (added: number) => void;
   onDone?: (added: number) => void;
   doneLabel?: string;
 }
 
 /** Pick a CSV, see what it holds, optionally delete it after. */
-export function ImportFlow({ onDone, doneLabel }: ImportFlowProps) {
+export function ImportFlow({ onAdded, onDone, doneLabel }: ImportFlowProps) {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [deleteFile, setDeleteFile] = useState(true);
   const [busy, setBusy] = useState<"pick" | "import" | null>(null);
@@ -38,6 +40,7 @@ export function ImportFlow({ onDone, doneLabel }: ImportFlowProps) {
       const r = await api.importCommit({ deleteFile });
       setAdded(r.added);
       setPreview(null);
+      onAdded?.(r.added);
     } catch (e) {
       setError(e);
     } finally {

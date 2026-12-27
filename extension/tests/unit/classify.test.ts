@@ -173,3 +173,80 @@ describe("username score", () => {
     expect(usernameScore(f({ autocomplete: "one-time-code" }))).toBe(0);
   });
 });
+
+describe("forms copied from real sites", () => {
+  test("Google: the code step keeps the hidden email and password in the same form", () => {
+    const r = classify(
+      group(
+        [
+          f({ type: "email", autocomplete: "username webauthn", hints: "identifier identifierId Email or phone", visible: false }),
+          pw({ autocomplete: "current-password", hints: "Passwd Enter your password", visible: false }),
+          f({ type: "tel", autocomplete: "one-time-code", hints: "totpPin totpPin Enter code" }),
+        ],
+        "Sign in - Google Accounts 2-Step Verification Next",
+      ),
+    );
+    expect(r.kind).toBe("otp");
+    expect(r.roles).toEqual([null, null, "otp"]);
+  });
+
+  test("Microsoft: the password step still finds the hidden password when it is the only one", () => {
+    const r = classify(group([f({ type: "email", autocomplete: "username", hints: "loginfmt i0116 Email, phone, or Skype" }), pw({ autocomplete: "current-password", visible: false })], "Sign in Next"));
+    expect(r.kind).toBe("login");
+    expect(r.roles).toEqual(["username", "current"]);
+  });
+
+  test("Amazon: \"Sign in or create account\" is still a sign in", () => {
+    const r = classify(group([f({ type: "email", autocomplete: "username", hints: "email ap_email Enter mobile number or email" })], "Amazon Sign-In signIn Sign in or create account"));
+    expect(r.kind).toBe("username");
+  });
+
+  test("a checkout's security code is not a one-time code", () => {
+    const withAutocomplete = classify(
+      group(
+        [
+          f({ autocomplete: "cc-name", hints: "ccname Name on card" }),
+          f({ autocomplete: "cc-number", inputmode: "numeric", hints: "cardnumber Card number", maxLength: 19 }),
+          f({ autocomplete: "cc-exp", hints: "exp-date Expiration (MM/YY)", maxLength: 5 }),
+          f({ autocomplete: "cc-csc", inputmode: "numeric", hints: "security-code csc Security code", maxLength: 4 }),
+        ],
+        "Checkout payment Pay now",
+      ),
+    );
+    expect(withAutocomplete.kind).toBeNull();
+    const plain = classify(group([f({ inputmode: "numeric", hints: "number num Card number" }), f({ inputmode: "numeric", hints: "code sec Security code", maxLength: 4 })], "Add a card Save card"));
+    expect(plain.kind).toBeNull();
+  });
+
+  test("a comment form with name and email is not a login", () => {
+    const r = classify({ fields: [f({ autocomplete: "name", hints: "author author Name" }), f({ type: "email", autocomplete: "email", hints: "email email Email" })], text: "Hello world commentform Post Comment", textarea: true });
+    expect(r.kind).toBeNull();
+  });
+
+  test("an admin editing another user's password is not a signup to save", () => {
+    const r = classify({
+      fields: [
+        f({ hints: "first_name First Name" }),
+        f({ type: "email", hints: "email Email (required)" }),
+        f({ type: "url", hints: "url Website" }),
+        pw({ autocomplete: "new-password", hints: "pass1 New Password" }),
+      ],
+      text: "Edit User marta your-profile Update User",
+      textarea: true,
+    });
+    expect(r.kind).toBeNull();
+    expect(r.roles.every((x) => x === null)).toBe(true);
+  });
+
+  test("an account page with a bio still changes the owner's own password", () => {
+    const r = classify({ fields: [pw({ autocomplete: "current-password" }), pw({ autocomplete: "new-password" }), pw({ autocomplete: "new-password", hints: "confirm" })], text: "Settings Save", textarea: true });
+    expect(r.kind).toBe("change");
+  });
+});
+
+describe("card words", () => {
+  test("a container with the class name card is not a payment form", () => {
+    const r = classify(group([f({ type: "email", autocomplete: "username", hints: "e Email" })], "Sign in card Next Sign in"));
+    expect(r.kind).toBe("username");
+  });
+});

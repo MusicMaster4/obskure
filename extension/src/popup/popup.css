@@ -182,7 +182,7 @@ body { background: var(--night); }
   font-size: 19px;
   line-height: 1.45;
   word-break: break-all;
-  user-select: text;
+  user-select: none;
 }
 .pp-gen-rows { display: flex; flex-direction: column; gap: 4px; margin: 18px 16px 0; }
 .pp-gen-row {

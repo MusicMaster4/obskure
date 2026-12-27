@@ -18,7 +18,6 @@
 .gen-range input[type="range"]:focus-visible { outline: 2px solid var(--light); outline-offset: 4px; }
 .gen-toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; border-radius: var(--r-lg); overflow: hidden; }
 .gen-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px 0 16px; background: var(--shelf); font-size: var(--t-sm); }
-.gen-option-wide { grid-column: 1 / -1; }
 .gen-seps { align-self: center; background: var(--chamber); }
 .gen-seps > button { min-width: 36px; height: 28px; padding: 0 8px; font-size: var(--t-md); }
 .gen-sample { margin-left: 10px; font-size: var(--t-xs); color: var(--ash); }

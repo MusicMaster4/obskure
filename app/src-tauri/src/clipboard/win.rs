@@ -11,7 +11,9 @@ use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 
 /// Registered format names Windows reads to decide what to do with clipboard data.
@@ -175,21 +177,45 @@ pub mod tests {
         CreateWindowStationW, SetProcessWindowStation,
     };
 
-    /// Moves this test process onto a window station of its own, with its own clipboard,
-    /// so tests never touch the clipboard of the person using this computer.
+    /// Moves this test process off the interactive window station, so tests never touch
+    /// the clipboard of the person using this computer. Standard users may not name a
+    /// new window station; without a name Windows makes one for this logon session.
     pub fn private_station() -> std::sync::MutexGuard<'static, ()> {
         static SWITCHED: std::sync::Once = std::sync::Once::new();
         static SERIAL: Mutex<()> = Mutex::new(());
         SWITCHED.call_once(|| {
-            let name = windows::core::HSTRING::from(format!("obskure-test-{}", std::process::id()));
-            // SAFETY: a new window station for this process; the handle is kept for its life.
+            // SAFETY: a window station for this process; the handle is kept for its life.
             unsafe {
-                let station =
-                    CreateWindowStationW(&name, 0, 0x37F, None).expect("create window station");
+                let station = CreateWindowStationW(PCWSTR::null(), 0, 0x37F, None)
+                    .expect("create window station");
                 SetProcessWindowStation(station).expect("switch window station");
             }
+            assert!(!on_interactive_station(), "still on WinSta0");
         });
         SERIAL.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn on_interactive_station() -> bool {
+        use windows::Win32::System::StationsAndDesktops::{
+            GetProcessWindowStation, GetUserObjectInformationW, UOI_NAME,
+        };
+        let mut name = [0u16; 256];
+        let mut len = 0u32;
+        // SAFETY: the buffer and its byte size describe `name`.
+        let ok = unsafe {
+            let station = GetProcessWindowStation().expect("window station");
+            GetUserObjectInformationW(
+                windows::Win32::Foundation::HANDLE(station.0),
+                UOI_NAME,
+                Some(name.as_mut_ptr().cast()),
+                (name.len() * 2) as u32,
+                Some(&mut len),
+            )
+        };
+        ok.is_err()
+            || String::from_utf16_lossy(&name)
+                .trim_end_matches('\0')
+                .eq_ignore_ascii_case("WinSta0")
     }
 
     fn read_text() -> Option<String> {
@@ -247,7 +273,10 @@ pub mod tests {
             "CanIncludeInClipboardHistory",
             "CanUploadToCloudClipboard",
         ] {
-            assert!(formats.iter().any(|(n, v)| n == name && *v == 0), "{name}: {formats:?}");
+            assert!(
+                formats.iter().any(|(n, v)| n == name && *v == 0),
+                "{name}: {formats:?}"
+            );
         }
         assert!(WinBoard.clear_if(seq).unwrap());
         assert_eq!(read_text(), None);

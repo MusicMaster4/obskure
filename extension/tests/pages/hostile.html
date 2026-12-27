@@ -24,7 +24,8 @@
   // The attacks a hostile page can run against an extension's in-page UI.
   // Tests call them at the moment our menu is open.
   document.getElementById("f").addEventListener("submit", (e) => e.preventDefault());
-  const host = () => document.querySelector("obskure-ui");
+  // Our UI is the div the extension adds as the last child of <html>.
+  const host = () => [...document.documentElement.children].find((e) => e.localName === "div");
   window.attacks = {
     // Make our UI transparent so the user clicks it without knowing, and keep it so.
     fadeHost() {

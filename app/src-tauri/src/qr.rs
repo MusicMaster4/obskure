@@ -32,8 +32,10 @@ mod tests {
         let uri = "otpauth://totp/Obskure:vault?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Obskure&algorithm=SHA1&digits=6&period=30";
         let rows = rows(uri).unwrap();
         let n = rows.len();
-        assert!(n >= 21 && (n - 21) % 4 == 0, "a QR size: {n}");
-        assert!(rows.iter().all(|r| r.len() == n && r.chars().all(|c| c == '0' || c == '1')));
+        assert!(n >= 21 && (n - 21).is_multiple_of(4), "a QR size: {n}");
+        assert!(rows
+            .iter()
+            .all(|r| r.len() == n && r.chars().all(|c| c == '0' || c == '1')));
         // Each corner but the bottom right starts with a 7x7 finder: a dark ring.
         assert_eq!(&rows[0][..7], "1111111");
         assert_eq!(&rows[0][n - 7..], "1111111");

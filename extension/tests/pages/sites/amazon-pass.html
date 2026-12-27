@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Amazon Sign-In</title><link rel="stylesheet" href="/style.css">
+<style> .a-button { position: relative; display: block; margin-top: 18px; height: 31px; border-radius: 8px; background: #ffd814; }
+  .a-button-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0.01; cursor: pointer; }
+  .a-button-text { display: block; text-align: center; line-height: 31px; font-size: 13px; } </style></head>
+<body>
+<form name="signIn" method="post" novalidate action="/sites/amazon-home.html" class="auth-validate-form auth-real-time-validation a-spacing-none">
+  <input type="hidden" name="appActionToken" value="tok">
+  <input type="email" maxlength="128" id="ap_email_hidden" name="email" class="a-input-text" hidden autocomplete="username">
+  <h1>Sign in</h1>
+  <div><span id="shown-email"></span> <a href="/sites/amazon.html">Change</a></div>
+  <label for="ap_password" class="a-form-label">Password</label>
+  <input type="password" maxlength="1024" id="ap_password" autocomplete="current-password" name="password" class="a-input-text a-span12 auth-autofocus auth-required-field">
+  <span id="auth-signin-button" class="a-button a-button-span12 a-button-primary"><span class="a-button-inner"><input id="signInSubmit" tabindex="0" class="a-button-input" type="submit" aria-labelledby="auth-signin-button-announce"><span id="auth-signin-button-announce" class="a-button-text" aria-hidden="true">Sign in</span></span></span>
+  <label style="display:flex;gap:6px;align-items:center;margin-top:12px"><input type="checkbox" name="rememberMe" value="true" style="width:auto;height:auto">Keep me signed in</label>
+</form>
+<script>
+  const email = new URLSearchParams(location.search).get("email") || "";
+  document.getElementById("shown-email").textContent = email;
+  document.getElementById("ap_email_hidden").value = email;
+</script>
+</body>
+</html>

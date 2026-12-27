@@ -5,15 +5,18 @@
  * pointer-events: none), or moved under the pointer just before the click.
  *
  *  - Only trusted events.
+ *  - The page has not touched our host for a while.
  *  - IntersectionObserver v2 must report the panel visible: no opacity,
  *    filter or transform on it or any ancestor or frame, and nothing drawn
  *    over it. It must have stayed that way for a while.
  *  - The panel must not have moved recently, and the pointer must have moved
  *    over the target after the panel settled.
- *  - At the moment of the click: our styles intact, the hit test lands on
- *    the target, and the page has focus.
+ *  - At the moment of the click: our styles intact, drawn at real size
+ *    (no CSS zoom), the hit test lands on the target, and the page has
+ *    focus. A frame zoomed by its parent is caught by the worker.
  */
-import { styleVisible } from "../visible";
+import { styleVisible, zoomOf } from "../visible";
+import type { Host } from "./host";
 
 export const SETTLE_MS = 450;
 
@@ -30,11 +33,16 @@ export class Guard {
   private movedAt = 0;
   private hovered = new WeakMap<Element, number>();
 
+  private readonly host: HTMLElement;
+  private readonly root: ShadowRoot;
+
   constructor(
-    private readonly host: HTMLElement,
-    private readonly root: ShadowRoot,
+    private readonly ui: Host,
     private readonly clock: GuardClock = { now: () => performance.now() },
-  ) {}
+  ) {
+    this.host = ui.el;
+    this.root = ui.root;
+  }
 
   /** Starts watching a panel that was just shown. */
   watch(panel: HTMLElement): void {
@@ -74,14 +82,17 @@ export class Guard {
 
   private settled(): boolean {
     const now = this.clock.now();
-    return this.visible && now - this.visibleSince >= SETTLE_MS && now - this.movedAt >= SETTLE_MS;
+    // A page that keeps fading our host loses every time, but a click right after we undid it must not count.
+    const untouched = now - this.ui.tamperedAt >= SETTLE_MS;
+    return this.visible && untouched && now - this.visibleSince >= SETTLE_MS && now - this.movedAt >= SETTLE_MS;
   }
 
   private intact(target: Element): boolean {
     const cs = getComputedStyle(this.host);
     if (cs.opacity !== "1" || cs.visibility !== "visible" || cs.filter !== "none" || cs.transform !== "none") return false;
     if (cs.display === "none" || cs.mixBlendMode !== "normal" || cs.clipPath !== "none") return false;
-    if ((cs as CSSStyleDeclaration & { zoom?: string }).zoom && (cs as CSSStyleDeclaration & { zoom?: string }).zoom !== "1") return false;
+    // The host cancels page zoom; anything left over means our UI is not drawn at its real size.
+    if (Math.abs(zoomOf(this.host) - 1) > 0.01) return false;
     return target.isConnected && styleVisible(target);
   }
 

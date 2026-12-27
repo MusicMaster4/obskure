@@ -1,14 +1,16 @@
 //! The named pipe server the native messaging host talks to.
 //!
 //! One reader thread per connection drives a [`Server`] from `obskure-bridge`. Each
-//! connection's server and writer sit behind one lock, held while a frame is handled
-//! and its replies are written, so frames leave in the order their counters were
-//! given. Vault events reach the connections through a notifier thread, never from
-//! inside a session call, and pairing deadlines through a ticker thread.
+//! connection's server and outbox sit behind one lock, held while a frame is handled
+//! and its replies are queued, so frames leave in the order their counters were given.
+//! A writer thread per connection empties the outbox, so a client that stops reading
+//! holds up nobody else. Vault events reach the connections through a notifier thread,
+//! never from inside a session call, and pairing deadlines through a ticker thread.
 //!
 //! Lock order: connection, then vault, then the pairing prompt. Nothing that holds the
 //! vault or the prompt ever waits for a connection.
 
+mod outbox;
 mod requests;
 mod status;
 
@@ -17,11 +19,12 @@ pub use status::{Browser, BrowserStatus, Pending};
 use crate::error::{ApiError, ApiResult};
 use crate::session::Session;
 use obskure_bridge::crypto::PairKey;
-use obskure_bridge::frame::{read_frame, write_frame};
+use obskure_bridge::frame::read_frame;
 use obskure_bridge::ops::Push;
-use obskure_bridge::pipe::{PipeCloser, PipeListener, PipeStream, PipeWriter, Stopper};
+use obskure_bridge::pipe::{PipeCloser, PipeListener, PipeStream, Stopper};
 use obskure_bridge::server::{Keyring, Output, PairingPrompt, Server, ServerConfig};
 use obskure_core::PairingKey;
+use outbox::Outbox;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::path::PathBuf;
@@ -29,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Connections beyond this are dropped. Each browser profile holds one.
 const MAX_CONNECTIONS: usize = 16;
@@ -51,7 +54,6 @@ pub struct Extension {
 }
 
 pub struct PipeOptions {
-    pub name: String,
     pub app_version: String,
     pub extension: Extension,
     /// Release builds accept only this executable on the other end.
@@ -73,7 +75,7 @@ struct Conn {
 
 struct ConnState {
     server: Server,
-    writer: PipeWriter,
+    out: Outbox,
 }
 
 struct Prompt {
@@ -140,7 +142,11 @@ fn prepend(queue: &mut VecDeque<Output>, outputs: Vec<Output>) {
 }
 
 impl Bridge {
-    pub fn new(session: Arc<Session>, host: Arc<dyn PipeHost>, options: &PipeOptions) -> Arc<Bridge> {
+    pub fn new(
+        session: Arc<Session>,
+        host: Arc<dyn PipeHost>,
+        options: &PipeOptions,
+    ) -> Arc<Bridge> {
         Arc::new(Bridge {
             session,
             host,
@@ -220,11 +226,14 @@ impl Bridge {
         }
         let closer = stream.closer();
         let (reader, writer) = stream.split();
+        let Ok(out) = Outbox::start(writer, closer.clone()) else {
+            return;
+        };
         let conn = Arc::new(Conn {
             id: self.next_id.fetch_add(1, Ordering::Relaxed),
             state: Mutex::new(ConnState {
                 server: Server::new(self.config.clone()),
-                writer,
+                out,
             }),
             closer,
         });
@@ -251,8 +260,8 @@ impl Bridge {
         let mut st = guard(&conn.state);
         let outputs = st.server.disconnect();
         self.apply(conn, &mut st, outputs);
+        st.out.close();
         drop(st);
-        conn.closer.close();
         guard(&self.conns).remove(&conn.id);
         guard(&self.connected).remove(&conn.id);
         self.send(Event::Browsers);
@@ -266,7 +275,7 @@ impl Bridge {
         while let Some(output) = queue.pop_front() {
             match output {
                 Output::Send(frame) => {
-                    if write_frame(&mut st.writer, &frame).is_err() {
+                    if !st.out.send(frame) {
                         open = false;
                         break;
                     }
@@ -345,23 +354,27 @@ impl Bridge {
         open
     }
 
+    /// Carries vault events to every connection, and ticks each server at least every
+    /// [`TICK`] however busy the events are, so a pairing request expires on time.
     fn notifier(&self, rx: Receiver<Event>) {
+        let mut next_tick = Instant::now() + TICK;
         loop {
-            let event = match rx.recv_timeout(TICK) {
-                Ok(event) => Some(event),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
-            match event {
-                Some(Event::Browsers) => self.host.browsers_changed(self.status()),
-                Some(Event::Locked) => {
+            let wait = next_tick.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(wait) {
+                Ok(Event::Browsers) => self.host.browsers_changed(self.status()),
+                Ok(Event::Locked) => {
                     guard(&self.connected).clear();
                     self.each(|server, _| server.vault_locked());
                     self.host.browsers_changed(self.status());
                 }
-                Some(Event::Opened) => self.each(|server, _| server.vault_opened()),
-                Some(Event::Items) => self.each(|server, _| server.push(&Push::Items)),
-                None => self.each(|server, now| server.tick(now)),
+                Ok(Event::Opened) => self.each(|server, _| server.vault_opened()),
+                Ok(Event::Items) => self.each(|server, _| server.push(&Push::Items)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if Instant::now() >= next_tick {
+                self.each(|server, now| server.tick(now));
+                next_tick = Instant::now() + TICK;
             }
         }
     }
@@ -373,7 +386,7 @@ impl Bridge {
             let mut st = guard(&conn.state);
             let outputs = f(&mut st.server, self.session.env().now());
             if !outputs.is_empty() && !self.apply(&conn, &mut st, outputs) {
-                conn.closer.close();
+                st.out.close();
             }
         }
     }
@@ -393,10 +406,10 @@ impl Bridge {
         let outputs = st.server.answer(allow, self.session.env().now());
         let paired = outputs.iter().any(|o| matches!(o, Output::Paired(_)));
         let open = self.apply(&conn, &mut st, outputs);
-        drop(st);
         if !open {
-            conn.closer.close();
+            st.out.close();
         }
+        drop(st);
         // Whatever happened, this prompt is over.
         let mut slot = guard(&self.prompt);
         if slot.as_ref().is_some_and(|p| p.conn == conn_id) {

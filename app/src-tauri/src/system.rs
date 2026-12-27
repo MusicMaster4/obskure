@@ -45,9 +45,10 @@ pub enum Trigger {
 /// Translates a window message into a trigger.
 pub fn trigger(msg: u32, wparam: usize) -> Option<Trigger> {
     match (msg, wparam as u32) {
-        (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT) => {
-            Some(Trigger::SessionLocked)
-        }
+        (
+            WM_WTSSESSION_CHANGE,
+            WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT,
+        ) => Some(Trigger::SessionLocked),
         (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(Trigger::Sleep),
         _ => None,
     }
@@ -198,11 +199,25 @@ mod tests {
 
     #[test]
     fn messages_map_to_triggers() {
-        assert_eq!(trigger(WM_WTSSESSION_CHANGE, 7), Some(Trigger::SessionLocked));
-        assert_eq!(trigger(WM_WTSSESSION_CHANGE, 2), Some(Trigger::SessionLocked));
-        assert_eq!(trigger(WM_WTSSESSION_CHANGE, 8), None, "unlock is not a trigger");
+        assert_eq!(
+            trigger(WM_WTSSESSION_CHANGE, 7),
+            Some(Trigger::SessionLocked)
+        );
+        assert_eq!(
+            trigger(WM_WTSSESSION_CHANGE, 2),
+            Some(Trigger::SessionLocked)
+        );
+        assert_eq!(
+            trigger(WM_WTSSESSION_CHANGE, 8),
+            None,
+            "unlock is not a trigger"
+        );
         assert_eq!(trigger(WM_POWERBROADCAST, 4), Some(Trigger::Sleep));
-        assert_eq!(trigger(WM_POWERBROADCAST, 18), None, "resume is not a trigger");
+        assert_eq!(
+            trigger(WM_POWERBROADCAST, 18),
+            None,
+            "resume is not a trigger"
+        );
     }
 
     #[test]
@@ -216,6 +231,9 @@ mod tests {
         assert_eq!(rx.recv_timeout(wait).unwrap(), Trigger::SessionLocked);
         assert_eq!(rx.recv_timeout(wait).unwrap(), Trigger::Sleep);
         drop(watcher);
-        assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "nothing else, and it stopped");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "nothing else, and it stopped"
+        );
     }
 }

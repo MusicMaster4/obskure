@@ -3,9 +3,9 @@
 
 mod win;
 
-pub use win::WinBoard;
 #[cfg(test)]
 pub use win::tests::private_station;
+pub use win::WinBoard;
 
 use obskure_core::Clock;
 use serde::Serialize;
@@ -178,7 +178,9 @@ mod tests {
     use super::*;
     use obskure_core::ManualClock;
 
-    fn setup() -> (Arc<FakeBoard>, Arc<ManualClock>, Arc<Mutex<Vec<Option<Copied>>>>, Clipboard) {
+    type Events = Arc<Mutex<Vec<Option<Copied>>>>;
+
+    fn setup() -> (Arc<FakeBoard>, Arc<ManualClock>, Events, Clipboard) {
         let board = Arc::new(FakeBoard::default());
         let clock = Arc::new(ManualClock::new(1_000_000));
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -195,7 +197,13 @@ mod tests {
     fn clears_after_its_time() {
         let (board, clock, events, clipboard) = setup();
         let copied = clipboard.copy_secret("pw", 30).unwrap();
-        assert_eq!(copied, Copied { clears_at: 1_030_000, seconds: 30 });
+        assert_eq!(
+            copied,
+            Copied {
+                clears_at: 1_030_000,
+                seconds: 30
+            }
+        );
         assert_eq!(board.text(), Some(("pw".into(), true)));
         clock.advance(29_999);
         clipboard.tick();
@@ -214,7 +222,11 @@ mod tests {
         clipboard.copy_secret("pw", 10).unwrap();
         board.overwrite("theirs");
         clipboard.tick();
-        assert_eq!(events.lock().unwrap().last(), Some(&None), "our value is gone");
+        assert_eq!(
+            events.lock().unwrap().last(),
+            Some(&None),
+            "our value is gone"
+        );
         clock.advance(20_000);
         clipboard.tick();
         clipboard.clear_now();
@@ -229,8 +241,10 @@ mod tests {
         assert_eq!(board.text(), None);
         assert_eq!(events.lock().unwrap().last(), Some(&None));
 
-        clipboard.copy_plain(r"C:\Program Files\Obskure\extension").unwrap();
-        assert_eq!(board.text().unwrap().1, false, "a path is not private");
+        clipboard
+            .copy_plain(r"C:\Program Files\Obskure\extension")
+            .unwrap();
+        assert!(!board.text().unwrap().1, "a path is not private");
         let before = events.lock().unwrap().len();
         clipboard.clear_now();
         assert!(board.text().is_some(), "plain copies are left alone");

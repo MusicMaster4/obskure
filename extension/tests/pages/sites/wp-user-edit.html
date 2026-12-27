@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-US">
+<head><meta charset="utf-8"><title>Edit User &lsaquo; My Blog &#8212; WordPress</title><link rel="stylesheet" href="/style.css">
+<style> body { display: block; padding: 20px; } form { width: 560px; } textarea { width: 100%; height: 80px; } .wp-pwd button { width: auto; } </style></head>
+<body class="wp-admin user-edit-php">
+<h1 class="wp-heading-inline">Edit User marta</h1>
+<form id="your-profile" action="/sites/wp-user-edit.html" method="post" novalidate="novalidate">
+  <input type="hidden" id="_wpnonce" name="_wpnonce" value="abc"><input type="hidden" name="action" value="update"><input type="hidden" name="user_id" id="user_id" value="7">
+  <h2>Name</h2>
+  <label for="user_login">Username</label><input type="text" name="user_login" id="user_login" value="marta" disabled="disabled" class="regular-text">
+  <label for="first_name">First Name</label><input type="text" name="first_name" id="first_name" value="Marta" class="regular-text">
+  <label for="last_name">Last Name</label><input type="text" name="last_name" id="last_name" value="Silva" class="regular-text">
+  <label for="nickname">Nickname (required)</label><input type="text" name="nickname" id="nickname" value="marta" class="regular-text">
+  <h2>Contact Info</h2>
+  <label for="email">Email (required)</label><input type="email" name="email" id="email" aria-describedby="email-description" value="marta@blog.example" class="regular-text ltr">
+  <label for="url">Website</label><input type="url" name="url" id="url" value="" class="regular-text code">
+  <h2>About the user</h2>
+  <label for="description">Biographical Info</label><textarea name="description" id="description" rows="5" cols="30"></textarea>
+  <h2>Account Management</h2>
+  <label for="pass1">New Password</label>
+  <div class="wp-pwd">
+    <input type="password" name="pass1" id="pass1" class="regular-text" value="" autocomplete="new-password" spellcheck="false" data-pw="Xk2#generated" aria-describedby="pass-strength-result">
+    <button type="button" class="button wp-hide-pw hide-if-no-js" data-toggle="0" aria-label="Hide password">Hide</button>
+  </div>
+  <input type="submit" name="submit" id="submit" class="button button-primary" value="Update User">
+</form>
+</body>
+</html>

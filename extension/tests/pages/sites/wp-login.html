@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-US">
+<head><meta charset="utf-8"><title>Log In &lsaquo; My Blog &#8212; WordPress</title><link rel="stylesheet" href="/style.css">
+<style> .wp-pwd { position: relative; } .wp-hide-pw { position: absolute; right: 2px; top: 2px; width: 36px; height: 36px; margin: 0; background: none; color: #2271b1; padding: 0; }
+  .forgetmenot { margin-top: 14px; display: flex; gap: 6px; align-items: center; } .forgetmenot input { width: auto; height: auto; }
+  #wp-submit { margin-top: 16px; width: auto; padding: 0 12px; height: 32px; border: 0; background: #2271b1; color: #fff; } </style></head>
+<body class="login no-js login-action-login wp-core-ui locale-en-us">
+<div id="login">
+<h1><a href="https://wordpress.org/">Powered by WordPress</a></h1>
+<form name="loginform" id="loginform" action="/sites/wp-admin.html" method="post">
+  <p><label for="user_login">Username or Email Address</label>
+  <input type="text" name="log" id="user_login" class="input" value="" size="20" autocapitalize="off" autocomplete="username" required="required"></p>
+  <div class="user-pass-wrap"><label for="user_pass">Password</label>
+    <div class="wp-pwd">
+      <input type="password" name="pwd" id="user_pass" class="input password-input" value="" size="20" autocomplete="current-password" spellcheck="false" required="required">
+      <button type="button" class="button button-secondary wp-hide-pw hide-if-no-js" data-toggle="0" aria-label="Show password"><span class="dashicons dashicons-visibility" aria-hidden="true">&#128065;</span></button>
+    </div>
+  </div>
+  <p class="forgetmenot"><input name="rememberme" type="checkbox" id="rememberme" value="forever"> <label for="rememberme" style="margin:0">Remember Me</label></p>
+  <p class="submit"><input type="submit" name="wp-submit" id="wp-submit" class="button button-primary button-large" value="Log In"><input type="hidden" name="redirect_to" value="/wp-admin/"><input type="hidden" name="testcookie" value="1"></p>
+</form>
+</div>
+</body>
+</html>

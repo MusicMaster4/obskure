@@ -3,7 +3,8 @@
 .split-content { width: 100%; max-width: 400px; margin: auto 0; }
 .split-moon { display: grid; place-items: center; min-width: 0; overflow: hidden; padding-bottom: 24px; }
 @media (max-width: 900px) {
-  .split-main { padding: 28px 28px 40px 48px; }
+  .split { grid-template-columns: minmax(440px, 1.25fr) minmax(0, 1fr); }
+  .split-main { padding: 28px 28px 40px 44px; }
 }
 @media (max-height: 640px) {
   .split-main { padding-top: 20px; padding-bottom: 24px; }

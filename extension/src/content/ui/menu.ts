@@ -3,7 +3,7 @@
  * what it shows, so page scripts probing the box learn nothing about logins.
  */
 import type { MenuItem, MenuKind, MenuReply } from "../../shared/messages";
-import { el, keyIcon, moonCanvas } from "./art";
+import { el, keyIcon, moonCanvas, setText } from "./art";
 import { Guard } from "./guard";
 import type { Host } from "./host";
 
@@ -41,7 +41,8 @@ export class Menu {
     this.panel.setAttribute("role", "dialog");
     this.panel.setAttribute("aria-label", "Obskure");
     host.root.append(this.panel);
-    this.guard = new Guard(host.el, host.root);
+    this.guard = new Guard(host);
+    host.onMove(() => this.close(false));
     // Keep focus in the page field while the mouse is used.
     this.panel.addEventListener("pointerdown", (e) => {
       if (!(e.target instanceof HTMLButtonElement)) e.preventDefault();
@@ -181,7 +182,7 @@ export class Menu {
         body.removeAttribute("role");
         const n = el("div", "note");
         const p = el("p");
-        p.append(el("strong", "", this.kind === "otp" ? "No codes here" : "No logins here"), document.createTextNode(host));
+        p.append(el("strong", "", this.kind === "otp" ? "No codes here" : "No logins here"), el("span", "", host));
         n.append(p);
         body.append(n);
       }
@@ -199,18 +200,18 @@ export class Menu {
     let action: { label: string; run: () => void } | null = null;
     switch (state) {
       case "locked":
-        p.append(el("strong", "", "Locked"), document.createTextNode("Unlock Obskure to fill."));
+        p.append(el("strong", "", "Locked"), el("span", "", "Unlock Obskure to fill."));
         action = { label: "Unlock", run: () => this.actions.openApp() };
         break;
       case "unpaired":
       case "pairing":
-        p.append(el("strong", "", "Not connected"), document.createTextNode("Connect from the Obskure button in the toolbar."));
+        p.append(el("strong", "", "Not connected"), el("span", "", "Connect from the Obskure button in the toolbar."));
         break;
       case "missing":
-        p.append(el("strong", "", "App not found"), document.createTextNode("Install Obskure on this computer."));
+        p.append(el("strong", "", "App not found"), el("span", "", "Install Obskure on this computer."));
         break;
       default:
-        p.append(el("strong", "", "Not running"), document.createTextNode("Start Obskure to fill."));
+        p.append(el("strong", "", "Not running"), el("span", "", "Start Obskure to fill."));
         action = { label: "Open Obskure", run: () => this.actions.openApp() };
     }
     n.append(moonCanvas(22, 0, this.host.colors(), this.host.colors().lift), p);
@@ -228,7 +229,7 @@ export class Menu {
     row.setAttribute("role", "option");
     row.tabIndex = -1;
     const glyph = el("span", typeof r.glyph === "string" ? "glyph" : "glyph key");
-    if (typeof r.glyph === "string") glyph.textContent = r.glyph;
+    if (typeof r.glyph === "string") setText(glyph, r.glyph);
     else glyph.append(r.glyph);
     const text = el("span", "text");
     text.append(el("span", "title", r.title), el("span", "sub", r.sub));

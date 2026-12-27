@@ -1,10 +1,16 @@
 //! Password strength through zxcvbn, in the shape of `Strength` in `app/src/lib/api.ts`.
 
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
+use zeroize::Zeroizing;
 use zxcvbn::feedback::{Feedback, Suggestion, Warning};
 
 /// A master password needs at least this score.
 pub const MASTER_MIN_SCORE: u8 = 3;
+/// zxcvbn only looks at the first 100 characters.
+const ZXCVBN_CHARS: usize = 100;
+// NFKC grows text by at most 18 code points per code point (UAX #15).
+const NFKC_GROWTH: usize = 18;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -17,8 +23,10 @@ pub struct Strength {
 }
 
 /// Crack time assumes an offline attack on a slow hash, 10 000 guesses a second.
+/// Scores the NFKC form, which is what Argon2id receives for a master password:
+/// typed with a full-width IME, `password` is still `password`.
 pub fn strength(password: &str) -> Strength {
-    let entropy = zxcvbn::zxcvbn(password, &[]);
+    let entropy = zxcvbn::zxcvbn(&nfkc_head(password), &[]);
     let score = u8::from(entropy.score());
     let crack_time = match entropy
         .crack_times()
@@ -38,6 +46,18 @@ pub fn strength(password: &str) -> Strength {
 
 pub(crate) fn score(password: &str) -> u8 {
     u8::from(zxcvbn::zxcvbn(password, &[]).score())
+}
+
+/// The score of a master password, taken on the text Argon2id receives.
+pub(crate) fn master_score(password: &str) -> u8 {
+    score(&nfkc_head(password))
+}
+
+/// NFKC of the characters zxcvbn looks at, sized so it never reallocates.
+fn nfkc_head(password: &str) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(String::with_capacity(ZXCVBN_CHARS * NFKC_GROWTH * 4));
+    out.extend(password.chars().take(ZXCVBN_CHARS).nfkc());
+    out
 }
 
 fn hint(feedback: Option<&Feedback>) -> &'static str {

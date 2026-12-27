@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Banco - Senha eletrônica</title><link rel="stylesheet" href="/style.css">
+<style> .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; } .keys button { margin: 0; height: 38px; background: #ec7000; } </style></head>
+<body>
+<form id="senha-form" action="/sites/bank-home.html" method="post">
+  <h1>Digite sua senha eletrônica</h1>
+  <label for="senha">Senha</label>
+  <input id="senha" name="senha" type="password" readonly maxlength="6" placeholder="Use o teclado abaixo">
+  <div class="keys" id="keys"></div>
+  <button type="button" id="limpar" style="background:#666">Limpar</button>
+  <button type="submit" id="entrar">Acessar</button>
+</form>
+<script>
+  // Each key stands for two digits; the field only ever shows how many were pressed.
+  const pairs = [[1, 7], [2, 9], [3, 0], [4, 8], [5, 6]];
+  const keys = document.getElementById("keys"), field = document.getElementById("senha");
+  for (const [a, c] of pairs) {
+    const k = document.createElement("button");
+    k.type = "button"; k.textContent = a + " ou " + c;
+    k.addEventListener("click", () => { if (field.value.length < 6) field.value += "\u2022"; });
+    keys.append(k);
+  }
+  document.getElementById("limpar").addEventListener("click", () => (field.value = ""));
+</script>
+</body>
+</html>

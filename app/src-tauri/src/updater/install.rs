@@ -8,7 +8,8 @@ use std::path::Path;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED};
 use windows::Win32::UI::Shell::{
-    ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS,
+    SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -17,7 +18,10 @@ const FILE_SHARE_READ: u32 = 1;
 /// Opens the file for reading and lets others only read it: while this handle lives
 /// nobody can write, replace, rename or delete it.
 pub fn hold(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path)
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -78,10 +82,18 @@ mod tests {
         assert!(std::fs::remove_file(&path).is_err());
         assert!(std::fs::rename(&path, dir.join("other.exe")).is_err());
         let mut text = String::new();
-        File::open(&path).unwrap().read_to_string(&mut text).unwrap();
+        File::open(&path)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
         assert_eq!(text, "bytes");
         drop(held);
-        OpenOptions::new().write(true).open(&path).unwrap().write_all(b"x").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"x")
+            .unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

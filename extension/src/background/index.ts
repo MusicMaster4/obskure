@@ -6,14 +6,15 @@ import { parseContentMessage, type WorkerMessage } from "../shared/messages";
 import { client, demand, onAlarm, onPush, onStatus, restore } from "./app";
 import { initBadge, setCount, showState } from "./badge";
 import { broadcast, onPopupConnect, popupStatus } from "./popup";
-import { contentSender, handleContent, refresh } from "./router";
+import { handleContent, refresh } from "./router";
+import { contentSender } from "./sender";
 import { closeBars, tabClosed } from "./saves";
 import { clearCounts, forgetMatches } from "./sites";
 import { forgetTop, restrictStorage } from "./store";
 import { allTabs, dropTab } from "./tabs";
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, sendResponse) => {
-  const s = contentSender(sender);
+  const s = contentSender(sender, chrome.runtime.id);
   const m = s && parseContentMessage(raw);
   if (!s || !m) return false;
   handleContent(m, s)

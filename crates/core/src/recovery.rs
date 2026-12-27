@@ -22,7 +22,7 @@ impl RecoveryKey {
         Ok(RecoveryKey(bytes))
     }
 
-    /// Reads a typed key forgivingly: any case, spaces and dashes ignored,
+    /// Reads a typed key forgivingly: any case, whitespace and dashes ignored,
     /// `I` and `L` read as `1`, `O` as `0`.
     pub fn parse(text: &str) -> Result<Self> {
         let symbols = symbols(text).ok_or(Error::WrongRecoveryKey)?;
@@ -145,14 +145,16 @@ fn symbol(c: u8) -> Option<u8> {
         .and_then(|p| u8::try_from(p).ok())
 }
 
-/// The 5-bit values of `text`, skipping spaces and dashes. `None` on any other stray character.
+/// The 5-bit values of `text`, skipping whitespace (line breaks from a pasted
+/// printout included) and dashes. `None` on any other stray character.
 fn symbols(text: &str) -> Option<Zeroizing<Vec<u8>>> {
     let mut out = Zeroizing::new(Vec::with_capacity(text.len()));
-    for c in text.bytes() {
-        if c == b' ' || c == b'-' || c == b'\t' {
+    for c in text.chars() {
+        if c.is_whitespace() || c == '-' {
             continue;
         }
-        out.push(symbol(c)?);
+        let byte = u8::try_from(c).ok().filter(u8::is_ascii)?;
+        out.push(symbol(byte)?);
     }
     Some(out)
 }
@@ -215,6 +217,22 @@ mod tests {
                 "{variant}"
             );
         }
+    }
+
+    #[test]
+    fn pasted_line_breaks_and_wide_spaces_are_ignored() {
+        let key = RecoveryKey::parse("0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV-WXYZ").unwrap();
+        for pasted in [
+            "0123 4567 89AB CDEF\r\nGHJK MNPQ RSTV WXYZ\r\n",
+            "0123\u{a0}4567\u{a0}89AB\u{a0}CDEF\nGHJK-MNPQ-RSTV-WXYZ",
+        ] {
+            assert_eq!(
+                RecoveryKey::parse(pasted).unwrap().bytes(),
+                key.bytes(),
+                "{pasted:?}"
+            );
+        }
+        assert!(key.group_matches(1, "4567\r\n"));
     }
 
     #[test]

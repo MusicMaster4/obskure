@@ -2,6 +2,7 @@
 import { Button, Logo, Moon, Resolve } from "@obskure/ui";
 import { useState } from "react";
 import type { PopupStatus } from "../../shared/messages";
+import { useKeys } from "../hooks";
 import type { Worker } from "../worker";
 
 interface Copy {
@@ -32,11 +33,20 @@ function copyFor(s: PopupStatus): Copy {
 }
 
 export function Gate({ status, worker }: { status: PopupStatus; worker: Worker }) {
-  const [busy, setBusy] = useState(false);
-
   if (status.state === "pairing") return <Pairing code={status.code} worker={worker} />;
+  return <Waiting status={status} worker={worker} />;
+}
 
+function Waiting({ status, worker }: { status: PopupStatus; worker: Worker }) {
+  const [busy, setBusy] = useState(false);
   const c = copyFor(status);
+  // Enter runs the one action, without a focus ring drawn on it before anyone touched the keyboard.
+  useKeys((e) => {
+    if (e.key !== "Enter" || !c.action || busy || e.target !== document.body) return false;
+    void run(c.action.t);
+    return true;
+  }, [c.action?.t, busy]);
+
   const run = async (t: "retry" | "pair" | "unlock") => {
     setBusy(true);
     try {
@@ -61,7 +71,7 @@ export function Gate({ status, worker }: { status: PopupStatus; worker: Worker }
         </p>
         <div className="pp-gate-actions">
           {c.action && (
-            <Button variant={c.action.primary ? "primary" : "secondary"} busy={busy} onClick={() => void run(c.action!.t)} autoFocus>
+            <Button variant={c.action.primary ? "primary" : "secondary"} busy={busy} onClick={() => void run(c.action!.t)}>
               {c.action.label}
             </Button>
           )}

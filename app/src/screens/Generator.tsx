@@ -69,7 +69,7 @@ export function Generator({ state, onState }: GeneratorProps) {
               {result ? <PasswordText value={result.value} key={result.value} className="gen-pw" /> : " "}
             </output>
             <div className="gen-out-foot">
-              <StrengthMeter score={result?.strength.score ?? null} text={result ? `${result.bits} bits · ${result.strength.crackTime}` : undefined} />
+              <StrengthMeter score={result?.strength.score ?? null} text={result ? `${Math.round(result.bits)} bits · ${result.strength.crackTime}` : undefined} />
               <div className="gen-buttons">
                 <IconButton
                   icon="refresh"
@@ -123,7 +123,8 @@ export function Generator({ state, onState }: GeneratorProps) {
                 <>
                   <Option label="Capitals" checked={options.upper} onChange={(v) => set({ upper: v })} sample="Aa" />
                   <Option label="A digit" checked={options.digits} onChange={(v) => set({ digits: v })} sample="7" />
-                  <div className="gen-option gen-option-wide">
+                  <Option label="A symbol" checked={options.symbols} onChange={(v) => set({ symbols: v })} sample="!" />
+                  <div className="gen-option">
                     <span>Between words</span>
                     <div className="segmented gen-seps" role="radiogroup" aria-label="Between words">
                       {SEPARATORS.map((s) => (

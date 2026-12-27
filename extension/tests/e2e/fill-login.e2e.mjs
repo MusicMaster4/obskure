@@ -115,3 +115,18 @@ test("placeholders and buttons the site draws over its own fields", async () => 
   await waitValue(page, "#pass", github.password);
   await page.close();
 });
+
+test("a login form in a modal dialog: the moon is drawn over the dialog and the menu works", async () => {
+  // A modal dialog makes everything outside it inert, so a menu living outside could never be clicked.
+  const page = await open("https://login.example/modal.html");
+  const moon = await moonOf(page, "#user");
+  const hit = await page.evaluate(({ x, y }) => {
+    const e = document.elementFromPoint(x, y);
+    return { tag: e?.localName, inDialog: !!e?.closest("dialog") };
+  }, { x: moon.box.x + 10, y: moon.box.y + 10 });
+  assert.deepEqual(hit, { tag: "div", inDialog: true }, "the moon, not the field under it, is what a click hits");
+  await pick(page, "#user", "jubarte");
+  await waitValue(page, "#user", github.username);
+  await waitValue(page, "#pass", github.password);
+  await page.close();
+});

@@ -13,7 +13,7 @@ impl Vault {
     /// the device secret and both slots, and deletes backups sealed under the old keys.
     pub fn change_master(&mut self, current: &str, next: &str, code: &str) -> Result<()> {
         self.usable()?;
-        if strength::score(next) < MASTER_MIN_SCORE {
+        if strength::master_score(next) < MASTER_MIN_SCORE {
             return Err(Error::WeakPassword);
         }
         self.check_password(current)?;

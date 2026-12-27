@@ -8,9 +8,7 @@ mod tpm;
 pub use dpapi::DpapiDevice;
 pub use tpm::TpmDevice;
 
-use obskure_core::{
-    DeviceError, DeviceKey, DeviceSecret, Env, LockedVault, Provider, SystemClock,
-};
+use obskure_core::{DeviceError, DeviceKey, DeviceSecret, Env, LockedVault, Provider, SystemClock};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 

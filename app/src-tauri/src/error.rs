@@ -157,15 +157,24 @@ mod tests {
             json(CoreError::WrongCode { left: Some(2) }.into()),
             r#"{"code":"wrong_code","left":2}"#
         );
-        assert_eq!(json(CoreError::NeedsRecovery.into()), r#"{"code":"invalid"}"#);
+        assert_eq!(
+            json(CoreError::NeedsRecovery.into()),
+            r#"{"code":"invalid"}"#
+        );
         assert_eq!(json(CoreError::Device.into()), r#"{"code":"io"}"#);
         assert_eq!(json(CoreError::Corrupt.into()), r#"{"code":"corrupt"}"#);
     }
 
     #[test]
     fn bridge_codes() {
-        assert_eq!(ApiError::from(CoreError::Mismatch).bridge(), BridgeCode::Mismatch);
-        assert_eq!(ApiError::from(CoreError::Insecure).bridge(), BridgeCode::Insecure);
+        assert_eq!(
+            ApiError::from(CoreError::Mismatch).bridge(),
+            BridgeCode::Mismatch
+        );
+        assert_eq!(
+            ApiError::from(CoreError::Insecure).bridge(),
+            BridgeCode::Insecure
+        );
         assert_eq!(ApiError::LOCKED.bridge(), BridgeCode::Locked);
         assert_eq!(ApiError::NOT_FOUND.bridge(), BridgeCode::NotFound);
         assert_eq!(ApiError::IO.bridge(), BridgeCode::Invalid);

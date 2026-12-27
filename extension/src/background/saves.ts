@@ -4,7 +4,7 @@
  * to storage. The bar is shown again on the page a login redirects to.
  */
 import type { FormKind, WorkerMessage } from "../shared/messages";
-import { siteKey, type PageAddress } from "../shared/url";
+import { barMayShow, type PageAddress } from "../shared/url";
 import { client } from "./app";
 import { ClientError } from "./ops";
 import { peekTab, tab, type Capture, type FrameInfo } from "./tabs";
@@ -75,7 +75,7 @@ async function evaluate(tabId: number, c: Capture) {
 
 function showBar(tabId: number, c: Capture) {
   const top = peekTab(tabId)?.frames.get(0);
-  if (!top || !c.check || siteKey(top.addr.host) !== siteKey(c.addr.host)) return;
+  if (!top || !c.check || !barMayShow({ ...c.addr, at: c.at }, top.addr, Date.now())) return;
   const msg: WorkerMessage = { t: "bar", action: c.check.action, host: c.addr.host, username: c.username, title: c.check.title };
   chrome.tabs.sendMessage(tabId, msg, { frameId: 0, documentId: top.documentId }).catch(() => undefined);
 }

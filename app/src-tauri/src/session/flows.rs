@@ -67,9 +67,21 @@ impl Session {
     /// Reads the vault file again, after the code step ended without opening it.
     fn reopen(&self) -> Stage {
         match LockedVault::open(&self.env, &self.vault_path) {
-            Ok(locked) => Stage::Locked(locked),
+            Ok(locked) => Stage::Locked(Box::new(locked)),
             Err(CoreError::Io(std::io::ErrorKind::NotFound)) => Stage::Onboarding,
             Err(e) => Stage::Broken(e),
+        }
+    }
+
+    /// A file that could not be read at startup (held by a scanner or a sync tool) is
+    /// read again before an attempt to open it. Only a readable vault replaces the
+    /// error: a file that vanished meanwhile never turns into onboarding here.
+    fn retry_broken(&self) {
+        let mut g = self.ready();
+        if matches!(g.stage, Stage::Broken(_)) {
+            if let stage @ Stage::Locked(_) = self.reopen() {
+                self.set_stage(&mut g, stage);
+            }
         }
     }
 
@@ -143,6 +155,7 @@ impl Session {
     }
 
     pub fn unlock(&self, password: &str) -> ApiResult<()> {
+        self.retry_broken();
         let mut lease = self.lease(
             |s| matches!(s, Stage::Locked(_) | Stage::Broken(_)),
             ApiError::INVALID,
@@ -154,7 +167,7 @@ impl Session {
         };
         match result {
             Ok(pending) => {
-                lease.finish(Stage::Code(pending));
+                lease.finish(Stage::Code(Box::new(pending)));
                 self.emit(Effects::STATE);
                 Ok(())
             }
@@ -187,7 +200,7 @@ impl Session {
             Err(rejected) => {
                 let back_to_password = rejected.retry.is_none();
                 match rejected.retry {
-                    Some(pending) => g.stage = Stage::Code(*pending),
+                    Some(pending) => g.stage = Stage::Code(pending),
                     None => {
                         let stage = self.reopen();
                         self.set_stage(&mut g, stage);
@@ -203,7 +216,9 @@ impl Session {
     }
 
     pub fn confirm_code(&self, code: &str) -> ApiResult<()> {
-        self.with_vault(|v, _| v.confirm_code(code).map_err(Into::into))
+        self.with_vault(|v, _| v.confirm_code(code).map_err(Into::into))?;
+        self.grant_code();
+        Ok(())
     }
 
     /// `path` None recovers the vault on this computer; a path is a vault picked from
@@ -225,6 +240,7 @@ impl Session {
                 result?
             }
             None => {
+                self.retry_broken();
                 let mut lease: Lease<'_> = self.lease(
                     |s| matches!(s, Stage::Locked(_) | Stage::Broken(_)),
                     ApiError::INVALID,
@@ -272,13 +288,15 @@ impl Session {
     }
 
     pub fn change_master(&self, current: &str, next: &str, code: &str) -> ApiResult<()> {
-        let result = self.with_vault_out(|v| v.change_master(current, next, code).map_err(Into::into));
+        let result =
+            self.with_vault_out(|v| v.change_master(current, next, code).map_err(Into::into));
         self.emit(Effects::STATE);
         result
     }
 
     pub fn reset_authenticator_begin(&self, password: &str) -> ApiResult<EnrollmentView> {
-        let result = self.with_vault_out(|v| EnrollmentView::of(v.reset_authenticator_begin(password)?));
+        let result =
+            self.with_vault_out(|v| EnrollmentView::of(v.reset_authenticator_begin(password)?));
         self.emit(Effects::STATE);
         result
     }

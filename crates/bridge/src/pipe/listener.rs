@@ -23,7 +23,10 @@ const BUFFER: u32 = 64 * 1024;
 ///
 /// The name stays owned for as long as the listener lives: the first instance is created
 /// with `FILE_FLAG_FIRST_PIPE_INSTANCE`, and the next one always exists before a connected
-/// instance is handed out, so no other process can slip in an instance of its own.
+/// instance is handed out. That does not stop other processes of the same user from adding
+/// instances of their own: the access that lets them connect also lets them create one.
+/// Clients must check the server's image (the host does, in release builds) and must not
+/// trust the pipe for anything the session's keys do not protect.
 pub struct PipeListener {
     name: Vec<u16>,
     security: UserOnly,

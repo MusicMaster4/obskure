@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shop</title><link rel="stylesheet" href="/style.css">
+<style> dialog { border: 0; border-radius: 12px; padding: 0; transform: translateY(-20px); } dialog::backdrop { background: rgb(0 0 0 / 0.4); } dialog form { border: 0; } </style></head>
+<body>
+<div class="card"><h1>Shop</h1><button id="open" type="button">Sign in</button></div>
+<dialog id="d">
+  <form id="f" method="dialog">
+    <h1>Sign in</h1>
+    <label for="user">Email</label>
+    <input id="user" name="email" autocomplete="username">
+    <label for="pass">Password</label>
+    <input id="pass" name="password" type="password" autocomplete="current-password">
+    <button type="submit">Sign in</button>
+  </form>
+</dialog>
+<script>
+  document.getElementById("open").addEventListener("click", () => document.getElementById("d").showModal());
+  document.getElementById("d").showModal();
+</script>
+</body>
+</html>

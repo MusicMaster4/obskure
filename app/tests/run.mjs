@@ -392,7 +392,8 @@ test("settings change and survive a reload of the section", async (page, open) =
 });
 
 test("update indicator leads to the install button", async (page, open) => {
-  await open("phase=unlocked&update=available&latency=0");
+  // A small latency keeps "downloading" on screen long enough to see.
+  await open("phase=unlocked&update=available&latency=0.5");
   await page.getByRole("button", { name: "Update to 0.2.0" }).click();
   await seen(page.getByText("Version 0.2.0 is ready"), "updates section");
   await page.getByRole("button", { name: "Update", exact: true }).click();

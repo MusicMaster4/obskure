@@ -23,6 +23,8 @@ export interface GroupInfo {
   fields: FieldInfo[];
   /** Button labels, headings, form name and action, page title and path. */
   text: string;
+  /** A visible textarea in the form, as comment and profile forms have and login forms never do. */
+  textarea?: boolean;
 }
 
 export type Role = "username" | "current" | "new" | "confirm" | "otp" | "otp-digit";
@@ -38,6 +40,7 @@ const PERSONAL = /^(name|given-name|family-name|additional-name|nickname|organiz
 
 const tokens = (f: FieldInfo) => f.autocomplete.split(/\s+/);
 const hint = (f: FieldInfo) => w.normalize(f.hints);
+const isCardField = (f: FieldInfo) => tokens(f).some((t) => t.startsWith("cc-")) || w.has(w.CARD, hint(f));
 
 export function isPasswordField(f: FieldInfo): boolean {
   return f.type === "password" || f.wasPassword;
@@ -69,6 +72,7 @@ export function otpScore(f: FieldInfo): number {
   const ac = tokens(f);
   const h = hint(f);
   if (ac.includes("one-time-code")) return 5;
+  if (isCardField(f)) return 0;
   if (w.has(w.NOT_OTP, h) || w.has(w.SEARCH, h)) return 0;
   const short = f.maxLength >= 4 && f.maxLength <= 10;
   const numeric = f.inputmode === "numeric" || f.inputmode === "decimal" || f.type === "tel" || f.type === "number";
@@ -107,43 +111,56 @@ function digitRun(fields: FieldInfo[]): number[] {
 export function classify(group: GroupInfo): Classified {
   const { fields } = group;
   const roles: Array<Role | null> = fields.map(() => null);
+  const none = { kind: null, roles };
   const text = w.normalize(group.text);
-  if (w.has(w.SEARCH, text) && !w.has(w.LOGIN, text) && !fields.some(isPasswordField)) return { kind: null, roles };
+  if (w.has(w.SEARCH, text) && !w.has(w.LOGIN, text) && !fields.some(isPasswordField)) return none;
+  // A card form asks for a "security code" that is no one-time code.
+  const card = fields.some(isCardField) || w.has(w.CARD, text);
 
   const passwords = fields.map((f, i) => (isPasswordField(f) ? i : -1)).filter((i) => i >= 0);
   const shown = passwords.filter((i) => fields[i]!.visible);
-  const used = shown.length > 0 ? shown : passwords;
+  // A code step often keeps the earlier steps' fields in the same form, hidden.
+  if (shown.length === 0) {
+    const code = codeGroup(fields, roles, card);
+    if (code) return code;
+  }
 
-  if (used.length > 0) {
+  if (passwords.length > 0) {
+    const used = shown.length > 0 ? shown : passwords;
     const kind = passwordGroup(fields, used, roles, text);
+    // Profile and admin forms set a password for someone, often not the person at the keyboard.
+    if (kind === "signup" && group.textarea) return { kind: null, roles: roles.map(() => null) };
     const first = used[0]!;
     const user = bestUsername(fields, first, kind);
     if (user >= 0) roles[user] = "username";
     return { kind, roles };
   }
 
-  const digits = digitRun(fields);
+  // A lone username, the first step of a two-step login.
+  if (group.textarea || w.has(w.NEWSLETTER, text)) return none;
+  if (w.has(w.SIGNUP, text) && !w.has(w.LOGIN, text)) return none;
+  const visibleText = fields.filter((f) => f.visible && isTextField(f));
+  if (visibleText.length === 0 || visibleText.length > 2) return none;
+  const user = pickBest(fields, (f) => (f.visible ? usernameScore(f) : 0), 3);
+  if (user < 0) return none;
+  const strong = usernameScore(fields[user]!) >= 4 || w.has(w.LOGIN, text) || w.has(w.NEXT, text);
+  if (!strong) return none;
+  roles[user] = "username";
+  return { kind: "username", roles };
+}
+
+/** One-time code boxes or a code field. In a card form only a field marked one-time-code counts. */
+function codeGroup(fields: FieldInfo[], roles: Array<Role | null>, card: boolean): Classified | null {
+  const digits = card ? [] : digitRun(fields);
   if (digits.length) {
     for (const i of digits) roles[i] = "otp-digit";
     return { kind: "otp", roles };
   }
-
-  const otp = pickBest(fields, (f) => (f.visible ? otpScore(f) : 0), 3);
-  if (otp >= 0) {
-    roles[otp] = "otp";
-    return { kind: "otp", roles };
-  }
-
-  // A lone username, the first step of a two-step login.
-  if (w.has(w.NEWSLETTER, text) || w.has(w.SIGNUP, text)) return { kind: null, roles };
-  const visibleText = fields.filter((f) => f.visible && isTextField(f));
-  if (visibleText.length === 0 || visibleText.length > 2) return { kind: null, roles };
-  const user = pickBest(fields, (f) => (f.visible ? usernameScore(f) : 0), 3);
-  if (user < 0) return { kind: null, roles };
-  const strong = usernameScore(fields[user]!) >= 4 || w.has(w.LOGIN, text) || w.has(w.NEXT, text);
-  if (!strong) return { kind: null, roles };
-  roles[user] = "username";
-  return { kind: "username", roles };
+  const score = (f: FieldInfo) => (!f.visible ? 0 : card ? (tokens(f).includes("one-time-code") ? 5 : 0) : otpScore(f));
+  const otp = pickBest(fields, score, 3);
+  if (otp < 0) return null;
+  roles[otp] = "otp";
+  return { kind: "otp", roles };
 }
 
 function passwordGroup(fields: FieldInfo[], used: number[], roles: Array<Role | null>, text: string): GroupKind {

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Banco - Acesse sua conta</title><link rel="stylesheet" href="/style.css">
+<style> .row { display: flex; gap: 10px; } .row div { flex: 1; } </style></head>
+<body>
+<form id="acesso" action="/sites/bank-senha.html" method="get">
+  <h1>Acesse sua conta</h1>
+  <div class="row">
+    <div><label for="agencia">Agência</label><input id="agencia" name="agencia" inputmode="numeric" maxlength="4" placeholder="0000"></div>
+    <div><label for="conta">Conta</label><input id="conta" name="conta" inputmode="numeric" maxlength="7" placeholder="00000-0"></div>
+  </div>
+  <button type="submit">Acessar</button>
+</form>
+</body>
+</html>

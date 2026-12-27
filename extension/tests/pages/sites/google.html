@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sign in - Google Accounts</title><link rel="stylesheet" href="/style.css">
+<style>
+  .step[hidden] { display: none; } .whsOnd { margin-top: 18px; } .actions { display: flex; justify-content: space-between; align-items: center; margin-top: 28px; }
+  .actions [role=button], .actions button { width: auto; margin: 0; padding: 0 24px; }
+  .link { background: none; color: #1a73e8; width: auto; padding: 0; margin: 0; height: auto; }
+  .who { font-size: 14px; color: #444; }
+</style></head>
+<body>
+<div id="initialView">
+<form method="post" novalidate id="f">
+  <div class="step" id="identifier-step">
+    <h1 id="headingText"><span>Sign in</span></h1>
+    <div><span>Use your Google Account</span></div>
+    <input type="email" class="whsOnd zHQkBf" jsname="YPqjbf" autocomplete="username webauthn" spellcheck="false" tabindex="0" aria-label="Email or phone" name="identifier" autocapitalize="none" id="identifierId" dir="ltr">
+    <button type="button" class="link">Forgot email?</button>
+    <div class="actions">
+      <button type="button" class="link">Create account</button>
+      <div id="identifierNext"><button type="button" jsname="LgbsSe" id="next1"><span>Next</span></button></div>
+    </div>
+  </div>
+  <div class="step" id="password-step" hidden>
+    <h1><span>Welcome</span></h1>
+    <div class="who" id="who"></div>
+    <input type="password" class="whsOnd zHQkBf" jsname="YPqjbf" autocomplete="current-password" spellcheck="false" tabindex="0" aria-label="Enter your password" name="Passwd" autocapitalize="off" dir="ltr" id="passwd">
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto;height:auto" id="show"> Show password</label>
+    <div class="actions">
+      <button type="button" class="link">Forgot password?</button>
+      <div id="passwordNext"><button type="button" id="next2"><span>Next</span></button></div>
+    </div>
+  </div>
+  <div class="step" id="totp-step" hidden>
+    <h1><span>2-Step Verification</span></h1>
+    <div>Get a verification code from the Google Authenticator app</div>
+    <input type="tel" name="totpPin" id="totpPin" autocomplete="one-time-code" pattern="[0-9 ]*" aria-label="Enter code" class="whsOnd">
+    <div class="actions"><span></span><div id="totpNext"><button type="button" id="next3"><span>Next</span></button></div></div>
+  </div>
+</form>
+</div>
+<pre id="done"></pre>
+<script>
+  // One page, three steps, no navigation, like accounts.google.com.
+  const $ = (id) => document.getElementById(id);
+  const show = (id) => document.querySelectorAll(".step").forEach((s) => (s.hidden = s.id !== id));
+  $("next1").addEventListener("click", () => { if (!$("identifierId").value) return; $("who").textContent = $("identifierId").value; show("password-step"); });
+  $("next2").addEventListener("click", () => { if ($("passwd").value) show("totp-step"); });
+  $("next3").addEventListener("click", () => { $("done").textContent = "code " + $("totpPin").value; location.href = "/sites/google-home.html"; });
+  $("show").addEventListener("change", (e) => ($("passwd").type = e.target.checked ? "text" : "password"));
+</script>
+</body>
+</html>

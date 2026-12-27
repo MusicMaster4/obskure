@@ -1302,3 +1302,37 @@ fn backups_rotate_on_save() {
         .unwrap();
     assert_eq!(old.count(), 24);
 }
+
+#[test]
+fn master_passwords_are_scored_as_argon2_sees_them() {
+    // Typed with a full-width IME, this is `password123` once NFKC has run.
+    let wide =
+        "\u{ff50}\u{ff41}\u{ff53}\u{ff53}\u{ff57}\u{ff4f}\u{ff52}\u{ff44}\u{ff11}\u{ff12}\u{ff13}";
+    assert_eq!(crate::strength::strength(wide).score, 0);
+    let (f, mut vault) = Fixture::new();
+    assert_eq!(
+        Setup::begin_with_test_kdf(&f.env, wide).err(),
+        Some(Error::WeakPassword)
+    );
+    assert_eq!(
+        vault.change_master(PW, wide, &f.next_code()).err(),
+        Some(Error::WeakPassword)
+    );
+}
+
+#[test]
+fn import_never_drops_a_row_silently() {
+    let (_f, mut vault) = Fixture::new();
+    let long = "\u{5bc6}".repeat(1000);
+    let csv = format!("name,url,username,password\n{long},https://a.com,me,pw1\n");
+    let plan = vault.import_prepare(csv.as_bytes()).unwrap();
+    assert_eq!(plan.preview("x").total, 1);
+    assert_eq!(vault.import_commit(plan).unwrap(), 1);
+    // A row no item can hold stops the import instead of vanishing from it.
+    let csv = "name,url,username,password\nA,https://b.com,me,pw2\n,,,lonely password\n";
+    assert_eq!(
+        vault.import_prepare(csv.as_bytes()).err(),
+        Some(Error::Invalid("csv row"))
+    );
+    assert_eq!(vault.count(), 1);
+}

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/banner.png" alt="Obskure" width="100%"></p>
 
-A password manager for Windows that never goes online. The vault stays on your disk, opens with your master password, this computer's TPM and an authenticator code, and a small Chrome extension asks the app for one login at a time.
+A Windows password manager with a Chrome extension and an optional Android reader. The vault lives on your PC. Link one phone over Tailscale to keep an encrypted offline copy of your current logins.
 
 <p align="center"><img src="docs/images/app-vault.png" alt="The vault" width="100%"></p>
 
@@ -11,7 +11,7 @@ A password manager for Windows that never goes online. The vault stays on your d
 | Stable | Everyone | [Latest release](https://github.com/MusicMaster4/obskure/releases/latest) |
 | Beta | Trying new builds early | [obskure-testing-setup.exe](https://github.com/MusicMaster4/obskure/releases/download/channel-testing/obskure-testing-setup.exe) |
 
-Windows 10 or 11, 64-bit. The repository is private, so sign in to GitHub with an account that can see it. Each install updates only from its own channel, and the extension updates with the app.
+Windows 10 or 11, 64-bit. Download the [Android beta](https://github.com/MusicMaster4/obskure/releases/download/channel-testing/obskure-testing.apk) for Android 11 or later. Stable Android builds start with the next stable Windows release. Each install updates only from its own channel, and the extension updates with the app.
 
 ## Install
 
@@ -20,6 +20,23 @@ Windows 10 or 11, 64-bit. The repository is private, so sign in to GitHub with a
 3. Connect Chrome: in `chrome://extensions` turn on Developer mode, choose **Load unpacked** and pick `C:\Program Files\Obskure\extension`. Compare the code the extension shows and click **Allow** in the app.
 
 The app walks you through step 3 with buttons that do it. In Edge, Brave, Chromium or Vivaldi, load the same folder. Each release also carries the extension as `obskure-extension.zip`.
+
+## Personal PC
+
+Leave **Trust this PC for 30 days** checked when you unlock with your password and code. Windows sign-in reopens the vault until the date shown under **Settings > Security**. Sleep does not lock it. Anyone using that Windows account can autofill during this time. Uncheck it on a shared PC to keep the idle timer. **Lock now** ends trust immediately.
+
+Keep **Ask for the code again** at **After 5 min**, or choose **Every time** to protect each reveal and copy. Automatic reopening never counts as a fresh code.
+
+## Android
+
+1. Install Tailscale and sign in to the same tailnet on both devices. Allow TCP 45893 from the phone to the PC in your tailnet and Windows firewall. Keep the PC app running.
+2. On the unlocked PC, open **Settings > Security > Link phone**. Enter your master password and a fresh code.
+3. Enter the displayed Tailscale address and link key on the phone. Confirm with your Android screen lock or strong biometric. Keep the link key private.
+4. Check the saved date on the phone. **Sync now** refreshes the copy when the PC vault is open. Open the Android app after changes. It syncs on unlock and while the list is open. The last successful copy works without the PC.
+
+**Lock now** locks this device first. The other device locks on the next authenticated contact. An offline device cannot receive a lock until it reconnects. The phone already locks when it leaves the foreground. **Unlink** stops future copies. **Remove this copy** deletes the phone's local copy. A key change or recovery requires a new link.
+
+The phone holds current passwords, usernames, titles and first hosts. Keep an encrypted vault backup and your recovery key for a full restore. The phone cannot restore the desktop vault.
 
 ## In the browser
 
@@ -38,14 +55,14 @@ no passwords                     relay, no keys                    holds the key
 
 | | |
 | --- | --- |
-| Vault | XChaCha20-Poly1305. The key needs your master password (Argon2id, 256 MiB) and a secret sealed by this computer's TPM. |
-| Opening | Master password, this computer, then a 6-digit authenticator code. |
+| Vault | XChaCha20-Poly1305. The normal device slot uses your password (Argon2id, 256 MiB) and a device secret sealed by TPM or Windows DPAPI. |
+| Opening | Password and authenticator code, or an unexpired local ticket on a trusted PC. |
 | New computer | Master password and the 32-character recovery key. |
 | Browser | The extension stores no passwords. A page only gets the login saved for its own address, after the app checks that address. More than 10 different logins in 5 minutes locks the app. |
 | While open | Keys in locked memory, wiped on lock. Locking also closes the window and ends the processes that drew it. The window is hidden from screen capture. Copied passwords stay out of clipboard history and are cleared, unless you turn clearing off. |
-| Network | None. Updates come through `gh` or `curl.exe` and must carry a valid signature. |
+| Network | Optional phone link over Tailscale. Windows updates use `gh` or `curl.exe`. Android opens its channel in the system browser. |
 
-Malware running as admin while the vault is open can still read it, as with any password manager. Other programs running as you cannot read the app's memory, but they can use this computer's TPM key: with your master password they could open the vault without the code. [SECURITY.md](SECURITY.md) lists what Obskure defends against and what it cannot.
+Malware running as admin while the vault is open can still read it, as with any password manager. Other programs running as you cannot read the app's memory, but they can use this computer's TPM key: a local trust ticket or your master password can let them open the vault without the code. [SECURITY.md](SECURITY.md) lists what Obskure defends against and what it cannot.
 
 ## Screenshots
 

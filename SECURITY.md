@@ -20,18 +20,28 @@ vault key ── XChaCha20-Poly1305 ── vault.obsk
 - Once open, the keys sit in locked memory pages, and passwords, notes, authenticator keys and recent passwords stay sealed in memory under a per-session key until one is needed. Titles, usernames and addresses are plain text in memory while the vault is open. What the app's own code frees is wiped.
 - Showing a password, a note, an authenticator key, password history or a recent password, or copying one, asks for a code as the "Ask for the code again" setting says: every time, within five minutes of the last code, or only at unlock. Making that setting less strict takes a code entered within the last minute. Filling a login in the browser never asks for a code.
 - Replacing the authenticator in Settings takes the master password and a code from the current one. Without the phone, the recovery key is the way.
-- Locking wipes the keys and the sealed secrets, ends a code step, and clears a password the app put on the clipboard, unless clearing is set to Never. It also closes the window and ends the WebView2 processes that drew it; the lock screen is a new window. The vault locks after 10 minutes without input (1 to 240), when Windows locks or the session disconnects, when Windows reports that it is going to sleep, from the tray, on quit, and when a browser asks for more than 10 different logins in 5 minutes.
+- Locking wipes the keys and the sealed secrets, ends a code step, and clears a password the app put on the clipboard, unless clearing is set to Never. It also closes the window and ends the WebView2 processes that drew it; the lock screen is a new window. Windows lock, session disconnect and quit clear the open vault. Standby alone does not. A manual lock and the browser guard also end local trust. Without trust the default idle timeout is 10 minutes (1 to 240).
 
 The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the browser protocol in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Remembered PC
+
+The sign-in screen offers 30 days of trust, checked by default. Anyone with access to that Windows session can use autofill. Programs running as you can unseal the device secret and use a copied ticket to obtain the vault key without either factor. The expiry and manual deletion are enforced by the app. They do not invalidate copies an attacker already made. A restored ticket, a blocked deletion or rolling back the clock can undermine revocation. Changing the master password or recovery key rotates the vault key. Leave trust off on shared computers.
+
+## Android
+
+The link key authorizes encrypted copies and remote locks. Anyone who has the key can read copies obtained with it. The desktop prompts for the master password and a new code before showing the key. The phone protects its copy key with Android Keystore and requires device credentials or a strong biometric. A separate key for lock messages can be used while locked. Someone who controls Android, knows the screen lock or has access to its unlocked app can read the local passwords. Android may keep decrypted data in managed memory until collection. Capture protection does not stop every accessibility service or a compromised OS.
+
+Locking a remote device requires communication. The PC must run Obskure and the phone needs a route to it. Pending requests can be delayed by sleep, Android job scheduling, connectivity loss, storage failures or force stop. Unlinking or changing keys cannot erase passwords already copied. Revoke exposed logins at the affected services.
 
 ## What it defends against
 
 | Threat | What happens |
 | --- | --- |
-| Someone copies the vault, the backups or the whole disk | They get ciphertext that needs a 256-bit secret they do not have: the device secret, which only this computer's TPM can unseal, or the recovery key. The master password alone is not enough. With the DPAPI fallback (below), a copy of the disk plus your Windows password is enough to unseal the device secret. |
-| Someone learns the master password | Without this computer or the recovery key the vault stays closed. In front of this computer, the app still asks for the authenticator code, which the app enforces but cannot make part of the encryption (below). |
+| Someone copies the vault, the backups or the whole disk | The vault file needs the device secret or recovery key as well as the password. An active local ticket and access to the device key are another way in. With the DPAPI fallback (below), a copy of the disk plus your Windows password is enough to unseal the device secret. |
+| Someone learns the master password | Without this computer or the recovery key the vault stays closed. Without a trusted session, the app also asks for the authenticator code, which the app enforces but cannot make part of the encryption (below). |
 | A hostile web page | It only receives the login saved for its own address, after the app checks the address against the item's addresses. Filling when a page opens is on by default and needs a single exact match, the top frame, `https` and a tab on screen. Nothing is ever submitted. A page can get a login saved only for its own address, at most 10 without asking in 10 minutes. A saved password changes without asking only when Obskure generated the new one for that site, or the login was itself saved without asking in the last 10 minutes; otherwise the page shows a question. The default email reaches a page only when you pick it in the bar or the menu, or press the shortcut. |
-| An old or altered update | Updates are signed with minisign. The app refuses another channel and anything not strictly newer, and checks the installer's size and SHA-256 before running it. It installs only on click. The download itself, by `gh` or `curl.exe`, is not trusted; only the signature is. |
+| An old or altered update | Windows verifies the minisign manifest. Android checks the package signature and version during installation. The Windows app refuses another channel and anything not strictly newer, and checks the installer's size and SHA-256 before running it. It installs only on click. The download itself, by `gh` or `curl.exe`, is not trusted; only the signature is. |
 
 ## Programs running on this computer
 
@@ -72,4 +82,4 @@ What they can do:
 
 ## Network
 
-Obskure contains no networking code. CI fails if a known HTTP, TLS, WebSocket, DNS or telemetry crate enters the build, or if the web code or its built files call the network (`scripts/guard.mjs`). The WebView runs with a strict CSP and a dead proxy. To update, the app runs `gh` or `curl.exe` as a separate process. The installer downloads Microsoft's WebView2 runtime only if Windows does not have it.
+Only the optional phone link opens a socket in Obskure. The Windows listener binds to the Tailscale IPv4 address. The Android client requires an active VPN and a numeric address in 100.64.0.0/10. VPN and address checks alone cannot authenticate a peer. The link uses a separate challenge and MAC. Android sends update downloads to the system browser. CI fails if a known HTTP, TLS, WebSocket, DNS or telemetry crate enters the build, or if the web code or its built files call the network (`scripts/guard.mjs`). The WebView runs with a strict CSP and a dead proxy. To update, the app runs `gh` or `curl.exe` as a separate process. The installer downloads Microsoft's WebView2 runtime only if Windows does not have it.

@@ -19,6 +19,7 @@ const GUARD_NOTE = "Locked: a browser asked for many logins at once.";
 
 /** The lock screen and the code step, around one moon. */
 export function Gate({ state, opening }: GateProps) {
+  const [remember, setRemember] = useState(true);
   const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState<Busy>("idle");
   const [shake, setShake] = useState(0);
@@ -51,6 +52,7 @@ export function Gate({ state, opening }: GateProps) {
         {state.phase === "code" || opening ? (
           <CodeForm
             key="code"
+            remember={remember}
             entering={moved}
             opening={opening}
             onBusy={(b) => setBusy(b ? "code" : "idle")}
@@ -67,9 +69,11 @@ export function Gate({ state, opening }: GateProps) {
         ) : (
           <PasswordForm
             key="password"
+            remember={remember}
+            onRemember={setRemember}
             entering={moved}
             retryAt={state.retryAt}
-            notice={notice}
+            notice={notice ?? (state.phoneLockPending ? "Phone lock pending" : null)}
             guarded={state.lockedByGuard}
             onBusy={(b) => {
               setBusy(b ? "password" : "idle");
@@ -85,6 +89,8 @@ export function Gate({ state, opening }: GateProps) {
 }
 
 interface PasswordFormProps {
+  remember: boolean;
+  onRemember: (checked: boolean) => void;
   entering: boolean;
   retryAt: number | null;
   notice: string | null;
@@ -95,7 +101,7 @@ interface PasswordFormProps {
   onRecover: () => void;
 }
 
-function PasswordForm({ entering, retryAt, notice, guarded, onBusy, onWrong, onRecover }: PasswordFormProps) {
+function PasswordForm({ remember, onRemember, entering, retryAt, notice, guarded, onBusy, onWrong, onRecover }: PasswordFormProps) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -150,8 +156,12 @@ function PasswordForm({ entering, retryAt, notice, guarded, onBusy, onWrong, onR
           </button>
         }
       />
+      <label className="gate-trust">
+        <input type="checkbox" checked={remember} disabled={busy} onChange={(e) => onRemember(e.target.checked)} />
+        Trust this PC for 30 days
+      </label>
       <p className={tone} role="status" aria-live="polite">
-        {message ?? ""}
+        {message ?? (remember ? "Anyone in this Windows session can autofill." : "")}
       </p>
       <button type="button" className="link gate-link" onClick={onRecover}>
         Use recovery key
@@ -161,6 +171,7 @@ function PasswordForm({ entering, retryAt, notice, guarded, onBusy, onWrong, onR
 }
 
 interface CodeFormProps {
+  remember: boolean;
   entering: boolean;
   opening: boolean;
   onBusy: (busy: boolean) => void;
@@ -169,7 +180,7 @@ interface CodeFormProps {
   onReset: (notice: string) => void;
 }
 
-function CodeForm({ entering, opening, onBusy, onWrong, onBack, onReset }: CodeFormProps) {
+function CodeForm({ remember, entering, opening, onBusy, onWrong, onBack, onReset }: CodeFormProps) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -179,7 +190,7 @@ function CodeForm({ entering, opening, onBusy, onWrong, onBack, onReset }: CodeF
     setError(null);
     onBusy(true);
     try {
-      await api.verifyCode({ code: value });
+      await api.verifyCode({ code: value, remember });
     } catch (err) {
       setBusy(false);
       onBusy(false);

@@ -20,6 +20,8 @@ interface RailProps {
 
 function timeLeft(ms: number): string {
   const min = Math.ceil(ms / 60_000);
+  if (min >= 1440) return `${Math.ceil(min / 1440)} d`;
+  if (min >= 120) return `${Math.ceil(min / 60)} h`;
   return min <= 1 ? "under a minute" : `${min} min`;
 }
 
@@ -53,11 +55,11 @@ export function Rail({ screen, onScreen, lockAt, lockSeconds, onLock }: RailProp
         keys="Ctrl L"
         label={
           <span className="rail-lock-tip">
-            Lock <span>Locks itself in {timeLeft(left)}</span>
+            Lock now <span>Locks itself in {timeLeft(left)}</span>
           </span>
         }
       >
-        <button type="button" className="rail-moon" aria-label={`Lock. Locks itself in ${timeLeft(left)}.`} onClick={onLock}>
+        <button type="button" className="rail-moon" aria-label={`Lock now. Locks itself in ${timeLeft(left)}.`} onClick={onLock}>
           <Moon phase={phase} cells={16} scale={2} shade="var(--lift)" duration={900} />
         </button>
       </Tooltip>

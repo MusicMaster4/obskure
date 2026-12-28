@@ -51,7 +51,7 @@ describe("least privilege", () => {
   test("secrets reach only the signing step of the publish job", () => {
     for (const [name, job] of Object.entries(release.jobs)) {
       const withSecrets = steps(job).filter((s) => JSON.stringify(s).includes("secrets."));
-      if (name === "publish") expect(withSecrets.map((s) => s.name)).toEqual(["Write and sign release.json"]);
+      if (name === "publish") expect(withSecrets.map((s) => s.name)).toEqual(["Sign Android", "Write and sign release.json"]);
       else expect(withSecrets).toEqual([]);
     }
     expect(ciText).not.toContain("secrets.");
@@ -167,6 +167,20 @@ describe("publishing", () => {
   test("only after every check and the build, and only when asked to", () => {
     expect(publish.needs).toEqual(["check", "windows-checks", "windows"]);
     expect(publish.if).toBe("needs.check.outputs.publish == 'true'");
+  });
+
+  test("checks both Android builds and signs only in publish", () => {
+    for (const workflow of [ci, release]) {
+      const step = stepNamed(workflow.jobs.check, "Build Android");
+      expect(step.run).toContain("scripts/android.mjs");
+      expect(step.run).toContain("WireTest");
+    }
+    expect(stepNamed(release.jobs.check, "Build Android").run).toContain("steps.version.outputs.version");
+    const sign = stepNamed(publish, "Sign Android");
+    expect(Object.keys(sign.env).sort()).toEqual(["ANDROID_KEYSTORE", "ANDROID_STORE_PASSWORD"]);
+    expect(sign.run).toContain("verify --print-certs");
+    expect(stepNamed(publish, "Write and sign release.json").run).toContain("--apk");
+    expect(stepNamed(publish, "Point the beta channel at this release").run).toContain("obskure-testing.apk");
   });
 
   test("signs with the key the app trusts and nothing else", () => {

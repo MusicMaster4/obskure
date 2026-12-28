@@ -2400,6 +2400,7 @@ version = "0.1.0"
 dependencies = [
  "dirs",
  "getrandom 0.4.4",
+ "hmac",
  "obskure-bridge",
  "obskure-core",
  "qrcode",
@@ -2440,6 +2441,7 @@ dependencies = [
 name = "obskure-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "argon2",
  "base64 0.23.1",
  "chacha20poly1305",

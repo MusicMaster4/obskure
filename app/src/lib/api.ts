@@ -28,6 +28,9 @@ export interface AppState {
   saveFailed: boolean;
   /** Set when the app locked itself because a browser asked for many logins in a short time. */
   lockedByGuard: boolean;
+  trustedUntil: number | null;
+  phoneLinked: boolean;
+  phoneLockPending: boolean;
 }
 
 export type ErrorCode =
@@ -247,7 +250,9 @@ export interface Api {
   recoverConfirm(a: { code: string }): Promise<void>;
 
   unlock(a: { password: string }): Promise<void>;
-  verifyCode(a: { code: string }): Promise<void>;
+  linkPhone(a: { password: string; code: string }): Promise<{ address: string; groups: string[] }>;
+  unlinkPhone(): Promise<void>;
+  verifyCode(a: { code: string; remember?: boolean }): Promise<void>;
   lock(): Promise<void>;
   /** After `code_required`, before trying again. */
   confirmCode(a: { code: string }): Promise<void>;

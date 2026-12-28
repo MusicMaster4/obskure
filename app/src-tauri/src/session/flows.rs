@@ -139,6 +139,8 @@ impl Session {
         }
         match confirmed.finish(answers, &self.vault_path) {
             Ok(vault) => {
+                self.forget(&mut self.inner());
+                let _ = self.phone.forget();
                 lease.finish(Stage::Unlocked(Box::new(vault)));
                 self.emit(Effects::OPENED);
                 Ok(())
@@ -181,6 +183,10 @@ impl Session {
     }
 
     pub fn verify_code(&self, code: &str) -> ApiResult<()> {
+        self.sign_in(code, false)
+    }
+
+    pub fn sign_in(&self, code: &str, remember: bool) -> ApiResult<()> {
         let mut g = self.ready();
         let stage = std::mem::replace(&mut g.stage, Stage::Onboarding);
         let pending = match stage {
@@ -192,6 +198,11 @@ impl Session {
         };
         match pending.verify_code(code) {
             Ok(vault) => {
+                if remember {
+                    self.remember(&mut g, &vault);
+                } else {
+                    self.forget(&mut g);
+                }
                 self.set_stage(&mut g, Stage::Unlocked(Box::new(vault)));
                 drop(g);
                 self.emit(Effects::OPENED);
@@ -277,6 +288,8 @@ impl Session {
         }
         match restore.confirm(code, &dest) {
             Ok(vault) => {
+                self.forget(&mut self.inner());
+                let _ = self.phone.forget();
                 lease.finish(Stage::Unlocked(Box::new(vault)));
                 self.emit(Effects::OPENED);
                 Ok(())
@@ -293,6 +306,10 @@ impl Session {
     pub fn change_master(&self, current: &str, next: &str, code: &str) -> ApiResult<()> {
         let result =
             self.with_vault_out(|v| v.change_master(current, next, code).map_err(Into::into));
+        if result.is_ok() {
+            self.forget(&mut self.inner());
+            let _ = self.phone.forget();
+        }
         self.emit(Effects::STATE);
         result
     }
@@ -309,7 +326,10 @@ impl Session {
     }
 
     pub fn reset_authenticator_confirm(&self, code: &str) -> ApiResult<()> {
-        self.with_vault(|v, _| v.reset_authenticator_confirm(code).map_err(Into::into))
+        self.with_vault(|v, _| Ok(v.reset_authenticator_confirm(code)?))?;
+        self.forget(&mut self.inner());
+        self.publish();
+        Ok(())
     }
 
     pub fn new_recovery_key(&self, password: &str, code: &str) -> ApiResult<NewKey> {
@@ -318,6 +338,10 @@ impl Session {
                 groups: v.new_recovery_key(password, code)?,
             })
         });
+        if result.is_ok() {
+            self.forget(&mut self.inner());
+            let _ = self.phone.forget();
+        }
         self.emit(Effects::STATE);
         result
     }

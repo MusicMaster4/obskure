@@ -222,14 +222,14 @@ async function main() {
     bridge.send({ cmd: "hello" });
     await bridge.event("session");
 
-    step("restart the process and unlock");
+    step("restart the process on a trusted PC");
     await app.stop();
     await bridge.event("closed");
     await bridge.close();
     bridge = undefined;
     page = await start();
     expect(windowState(app.child.pid) === "visible", "a normal start shows the window once loaded");
-    await unlock(page, vault);
+    await seen(page.getByRole("listbox"), "trusted PC reopened without prompting", 30_000);
     expect((await page.getByRole("option").count()) === 3, "three logins after the restart");
 
     // Recovery comes before the password change: each authenticator then gives at most

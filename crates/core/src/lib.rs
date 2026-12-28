@@ -197,8 +197,8 @@ pub use update::{verify_installer, verify_manifest, Channel, Installer, Manifest
 pub use urlmatch::{match_url, UrlMatch};
 pub use vault::{
     CheckAction, CheckResult, CopyField, Emails, Fill, ImportPlan, ImportPreview, LockedVault,
-    PendingVault, Rejected, Restore, RevealField, SavedLogin, SearchHit, Setup, SetupConfirmed,
-    SiteLogin, Undo, Vault,
+    PendingVault, PhoneLink, Rejected, Restore, RevealField, SavedLogin, SearchHit, Setup,
+    SetupConfirmed, SiteLogin, Undo, Vault,
 };
 
 #[cfg(any(test, feature = "test-support"))]

@@ -41,7 +41,7 @@ pub enum CopyField {
 /// The open vault. The only state that can read or change items.
 pub struct Vault {
     pub(super) core: Core,
-    code_at: u64,
+    code_at: Option<u64>,
     grant: bool,
     wrong: u8,
     spent: bool,
@@ -54,13 +54,19 @@ impl Vault {
     pub(super) fn new(core: Core, code_at: u64) -> Self {
         Vault {
             core,
-            code_at,
+            code_at: Some(code_at),
             grant: false,
             wrong: 0,
             spent: false,
             enrolling: None,
             auto_saves: Vec::new(),
         }
+    }
+
+    pub(super) fn resumed(core: Core) -> Self {
+        let mut vault = Self::new(core, 0);
+        vault.code_at = None;
+        vault
     }
 
     pub fn path(&self) -> &Path {
@@ -101,7 +107,13 @@ impl Vault {
         let now = self.core.env.now();
         match self.core.contents.settings.code_for_secrets {
             CodePolicy::UnlockOnly => Ok(()),
-            CodePolicy::FiveMinutes if now.saturating_sub(self.code_at) <= RECENT_CODE => Ok(()),
+            CodePolicy::FiveMinutes
+                if self
+                    .code_at
+                    .is_some_and(|at| (at..=at.saturating_add(RECENT_CODE)).contains(&now)) =>
+            {
+                Ok(())
+            }
             CodePolicy::Always if self.grant => {
                 self.grant = false;
                 Ok(())
@@ -149,7 +161,7 @@ impl Vault {
     /// `confirmCode`: after `code_required`, before trying the reveal or copy again.
     pub fn confirm_code(&mut self, code: &str) -> Result<()> {
         self.check_code(code)?;
-        self.code_at = self.core.env.now();
+        self.code_at = Some(self.core.env.now());
         self.grant = true;
         Ok(())
     }

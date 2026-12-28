@@ -9,6 +9,7 @@ pub mod browser;
 pub mod files;
 pub mod generated;
 pub mod items;
+pub mod phone;
 pub mod settings;
 pub mod update;
 pub mod vault;

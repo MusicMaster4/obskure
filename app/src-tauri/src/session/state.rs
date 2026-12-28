@@ -22,6 +22,9 @@ pub struct AppState {
     pub sealed_by: Provider,
     pub lock_at: Option<u64>,
     pub lock_seconds: u32,
+    pub trusted_until: Option<u64>,
+    pub phone_linked: bool,
+    pub phone_lock_pending: bool,
     pub retry_at: Option<u64>,
     pub needs_recovery: bool,
     /// Changes are not reaching the disk. Clears itself when a save works.
@@ -42,6 +45,9 @@ impl AppState {
             (a, b) => a != b,
         };
         lock_at_moved
+            || self.trusted_until != newer.trusted_until
+            || self.phone_linked != newer.phone_linked
+            || self.phone_lock_pending != newer.phone_lock_pending
             || self.phase != newer.phase
             || self.sealed_by != newer.sealed_by
             || self.lock_seconds != newer.lock_seconds
@@ -67,15 +73,26 @@ impl Session {
         let g = self.inner();
         let phase = g.stage.phase();
         let lock_ms = u64::from(g.lock_minutes) * 60_000;
-        let lock_at = matches!(g.stage, Stage::Unlocked(_))
-            .then(|| now + lock_ms.saturating_sub((self.idle)()));
+        let trusted_until = g.trusted_until.filter(|_| phase == Phase::Unlocked);
+        let lock_at = trusted_until.or_else(|| {
+            matches!(g.stage, Stage::Unlocked(_))
+                .then(|| now + lock_ms.saturating_sub((self.idle)()))
+        });
+        let (phone_linked, phone_lock_pending) = self.phone.status();
         let state = AppState {
+            phone_linked,
+            phone_lock_pending,
             phase,
             version: self.version.clone(),
             channel: channel_of(&self.version),
             sealed_by: g.info.sealed_by,
             lock_at,
-            lock_seconds: g.lock_minutes * 60,
+            trusted_until,
+            lock_seconds: if trusted_until.is_some() {
+                (super::trust::TERM / 1000) as u32
+            } else {
+                g.lock_minutes * 60
+            },
             retry_at: None,
             needs_recovery: g.info.needs_recovery,
             save_failed: g.save_failed,
@@ -101,6 +118,9 @@ mod tests {
             sealed_by: Provider::Tpm,
             lock_at: Some(10_000),
             lock_seconds: 600,
+            trusted_until: None,
+            phone_linked: false,
+            phone_lock_pending: false,
             retry_at: None,
             needs_recovery: false,
             save_failed: false,
@@ -114,7 +134,7 @@ mod tests {
             serde_json::to_value(state()).unwrap(),
             serde_json::json!({
                 "phase": "unlocked", "version": "1.2.0-testing.3", "channel": "testing",
-                "sealedBy": "tpm", "lockAt": 10_000, "lockSeconds": 600, "retryAt": null,
+                "sealedBy": "tpm", "lockAt": 10_000, "lockSeconds": 600, "trustedUntil": null, "phoneLinked": false, "phoneLockPending": false, "retryAt": null,
                 "needsRecovery": false, "saveFailed": false, "lockedByGuard": false
             })
         );

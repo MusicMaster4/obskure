@@ -95,6 +95,8 @@ pub fn run() {
             commands::files::import_pick,
             commands::files::import_commit,
             commands::files::export_backup,
+            commands::phone::link_phone,
+            commands::phone::unlink_phone,
             commands::settings::get_settings,
             commands::settings::set_settings,
             commands::account::change_master,
@@ -175,7 +177,7 @@ fn end(app: &AppHandle, farewell: Farewell) {
     }
     let state = app.try_state::<Arc<App>>();
     if let Some(state) = &state {
-        state.session.lock();
+        state.session.pause();
     }
     if let Some(recycler) = &recycler {
         recycler.end_now();

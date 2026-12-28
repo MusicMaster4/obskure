@@ -13,11 +13,13 @@ mod importing;
 mod locked;
 mod open;
 mod pending;
+mod phone;
 mod recent;
 mod restore;
 mod saving;
 mod setup;
 mod slots;
+mod trust;
 
 #[cfg(test)]
 mod disk_tests;
@@ -31,6 +33,7 @@ pub use importing::{ImportPlan, ImportPreview};
 pub use locked::LockedVault;
 pub use open::{CopyField, RevealField, Vault};
 pub use pending::PendingVault;
+pub use phone::PhoneLink;
 pub use restore::Restore;
 pub use saving::{CheckAction, CheckResult, SavedLogin, Undo};
 pub use setup::{Setup, SetupConfirmed};

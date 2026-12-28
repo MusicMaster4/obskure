@@ -7,6 +7,7 @@ import { Enroll } from "../parts/Enroll";
 import { RecoveryGroups } from "../parts/RecoveryGroups";
 import { Select } from "../parts/Select";
 import { useSettingError, type Patch } from "./Settings";
+import { PhoneSection } from "./PhoneSection";
 import { SettingGroup, SettingRow } from "./Row";
 
 interface Props {
@@ -36,9 +37,15 @@ export function SecuritySection({ state, settings, patch }: Props) {
   return (
     <>
       <SettingGroup title="Locking">
-        <SettingRow title="Lock after" hint="Without keyboard or mouse input to Windows.">
-          <Select label="Lock after" value={settings.autoLockMinutes} options={LOCK} onChange={(v) => void save({ autoLockMinutes: v })} />
-        </SettingRow>
+        {state.trustedUntil ? (
+          <SettingRow title="Trusted PC" hint={`Until ${new Date(state.trustedUntil).toLocaleDateString("en", { month: "short", day: "numeric" })}. Lock now ends access.`}>
+            {!state.phoneLinked && <Button size="sm" onClick={() => void api.lock().catch(failed)}>Lock now</Button>}
+          </SettingRow>
+        ) : (
+          <SettingRow title="Lock after" hint="Without keyboard or mouse input to Windows.">
+            <Select label="Lock after" value={settings.autoLockMinutes} options={LOCK} onChange={(v) => void save({ autoLockMinutes: v })} />
+          </SettingRow>
+        )}
         <SettingRow title="Ask for the code again" hint="Before showing or copying a secret.">
           <div className="segmented segmented-sm" role="radiogroup" aria-label="Ask for the code again">
             {CODE.map((c) => (
@@ -53,6 +60,7 @@ export function SecuritySection({ state, settings, patch }: Props) {
         </SettingRow>
       </SettingGroup>
 
+      <PhoneSection linked={state.phoneLinked} pending={state.phoneLockPending} />
       <SettingGroup title="Keys">
         <SettingRow title="This computer" hint={state.sealedBy === "tpm" ? "The device key is sealed in the TPM chip." : "No TPM found. The device key is sealed by your Windows account."}>
           <span className="pill">{state.sealedBy === "tpm" ? "TPM" : "Windows"}</span>

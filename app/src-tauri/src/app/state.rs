@@ -34,7 +34,7 @@ impl App {
 
     /// Closes the vault, empties the clipboard of our values and stops the pipe.
     pub fn shut_down(&self) {
-        self.session.lock();
+        self.session.pause();
         self.session.clipboard().clear_now();
         self.bridge.stop();
     }

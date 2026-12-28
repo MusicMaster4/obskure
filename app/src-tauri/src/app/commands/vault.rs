@@ -91,14 +91,21 @@ pub async fn unlock(app: Shared<'_>, password: String) -> ApiResult<()> {
 }
 
 #[tauri::command]
-pub async fn verify_code(app: Shared<'_>, code: String) -> ApiResult<()> {
-    blocking(&app, move |a| a.session.verify_code(&code)).await
+pub async fn verify_code(app: Shared<'_>, code: String, remember: Option<bool>) -> ApiResult<()> {
+    blocking(&app, move |a| {
+        a.session.sign_in(&code, remember.unwrap_or(false))
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn lock(app: Shared<'_>) -> ApiResult<()> {
     blocking(&app, |a| {
-        a.session.lock();
+        if a.session.state().phase == crate::session::Phase::Code {
+            a.session.lock();
+        } else {
+            a.session.lock_now();
+        }
         Ok(())
     })
     .await

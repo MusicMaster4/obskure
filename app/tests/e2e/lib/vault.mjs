@@ -65,7 +65,7 @@ export async function createVault(page, password) {
 /// Locks from the rail. The app then replaces its WebView: returns the new page.
 export async function lock(app) {
   // The page may go away before the click returns.
-  await app.page.getByRole("button", { name: /^Lock\./ }).click().catch(() => {});
+  await app.page.getByRole("button", { name: /^Lock now\./ }).click().catch(() => {});
   const page = await app.relink();
   await seen(page.getByLabel("Master password"), "the lock screen");
   return page;

@@ -15,6 +15,14 @@ playwright-report
 *.key
 *.key.pub
 *.pem
+*.p12
+*.jks
+*.keystore
+*.apk
+*.idsig
+*.pending
+*.ticket
+*.link
 .env*
 
 # Release output, uploaded by the workflow

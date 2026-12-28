@@ -40,6 +40,8 @@
     "allow-import-pick",
     "allow-import-commit",
     "allow-export-backup",
+    "allow-link-phone",
+    "allow-unlink-phone",
     "allow-get-settings",
     "allow-set-settings",
     "allow-change-master",

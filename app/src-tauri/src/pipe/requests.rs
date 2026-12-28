@@ -175,7 +175,7 @@ fn answer(cx: &Context<'_>, saves: &mut Saves, request: Request) -> ApiResult<Re
             Ok(Reply::Open {})
         }
         Request::Lock => {
-            session.lock();
+            session.lock_now();
             Ok(Reply::Lock {})
         }
     }

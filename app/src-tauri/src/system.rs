@@ -1,12 +1,10 @@
-//! What Windows tells us about the person at the computer: how long since the last
-//! input, the session locking, and the computer going to sleep.
+//! Windows idle time, session locking and disconnects.
 
 use std::sync::mpsc;
 use std::thread;
 use windows::core::w;
-use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Power::RegisterSuspendResumeNotification;
 use windows::Win32::System::RemoteDesktop::{
     WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
 };
@@ -15,9 +13,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINF
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, TranslateMessage,
-    DEVICE_NOTIFY_WINDOW_HANDLE, GWLP_USERDATA, MSG, PBT_APMSUSPEND, WINDOW_EX_STYLE, WM_CLOSE,
-    WM_DESTROY, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
-    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+    GWLP_USERDATA, MSG, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_WTSSESSION_CHANGE, WNDCLASSEXW,
+    WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
 };
 
 /// Milliseconds since the last keyboard or mouse input to this Windows session.
@@ -35,28 +32,62 @@ pub fn idle_ms() -> u64 {
     u64::from(unsafe { GetTickCount() }.wrapping_sub(info.dwTime))
 }
 
+/// Only reopen on the active, unlocked Windows desktop. Fail closed if WTS is unavailable.
+pub fn active_session() -> bool {
+    use windows::Win32::System::RemoteDesktop::{
+        WTSActive, WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
+        WTS_CURRENT_SESSION, WTS_SESSIONSTATE_UNLOCK,
+    };
+    let mut data = windows::core::PWSTR::null();
+    let mut len = 0;
+    // SAFETY: WTS allocates the requested structure. Check the length and union level,
+    // read the fields before freeing the buffer, and never retain a reference to it.
+    unsafe {
+        if WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut data,
+            &mut len,
+        )
+        .is_err()
+            || data.is_null()
+        {
+            return false;
+        }
+        let active = if len as usize >= std::mem::size_of::<WTSINFOEXW>() {
+            let info = &*data.0.cast::<WTSINFOEXW>();
+            info.Level == 1
+                && info.Data.WTSInfoExLevel1.SessionState == WTSActive
+                && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_UNLOCK as i32
+        } else {
+            false
+        };
+        WTSFreeMemory(data.0.cast());
+        active
+    }
+}
+
 /// Why the vault should lock right now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
     SessionLocked,
-    Sleep,
 }
 
-/// Translates a window message into a trigger.
+/// Translates a session message into a trigger.
 pub fn trigger(msg: u32, wparam: usize) -> Option<Trigger> {
     match (msg, wparam as u32) {
         (
             WM_WTSSESSION_CHANGE,
             WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT,
         ) => Some(Trigger::SessionLocked),
-        (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(Trigger::Sleep),
         _ => None,
     }
 }
 
 type Callback = Box<dyn Fn(Trigger) + Send>;
 
-/// A hidden window on its own thread that receives session and power notifications.
+/// A hidden window on its own thread that receives session notifications.
 pub struct Watcher {
     hwnd: isize,
     thread: Option<thread::JoinHandle<()>>,
@@ -109,7 +140,6 @@ fn run(callback: Callback, ready: mpsc::Sender<std::io::Result<isize>>) {
     // SAFETY: registrations on our own window; undone when it is destroyed.
     unsafe {
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
-        let _ = RegisterSuspendResumeNotification(HANDLE(hwnd.0), DEVICE_NOTIFY_WINDOW_HANDLE);
     }
     let _ = ready.send(Ok(hwnd.0 as isize));
     let mut msg = MSG::default();
@@ -180,7 +210,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 PostQuitMessage(0);
                 LRESULT(0)
             }
-            WM_POWERBROADCAST => LRESULT(1),
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
@@ -190,6 +219,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 mod tests {
     use super::*;
     use std::time::Duration;
+    use windows::Win32::UI::WindowsAndMessaging::{PBT_APMSUSPEND, WM_POWERBROADCAST};
 
     #[test]
     fn idle_is_plausible() {
@@ -212,7 +242,7 @@ mod tests {
             None,
             "unlock is not a trigger"
         );
-        assert_eq!(trigger(WM_POWERBROADCAST, 4), Some(Trigger::Sleep));
+        assert_eq!(trigger(WM_POWERBROADCAST, 4), None);
         assert_eq!(
             trigger(WM_POWERBROADCAST, 18),
             None,
@@ -229,7 +259,6 @@ mod tests {
         watcher.post(WM_WTSSESSION_CHANGE, 8);
         let wait = Duration::from_secs(5);
         assert_eq!(rx.recv_timeout(wait).unwrap(), Trigger::SessionLocked);
-        assert_eq!(rx.recv_timeout(wait).unwrap(), Trigger::Sleep);
         drop(watcher);
         assert!(
             rx.recv_timeout(Duration::from_millis(200)).is_err(),

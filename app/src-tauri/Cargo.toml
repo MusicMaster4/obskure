@@ -30,6 +30,7 @@ test-support = ["obskure-core/test-support"]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
+hmac = "0.13.0"
 dirs = "7.0.0"
 getrandom = "0.4.4"
 obskure-bridge = { version = "0.1.0", path = "../../crates/bridge" }

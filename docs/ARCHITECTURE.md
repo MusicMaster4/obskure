@@ -9,13 +9,14 @@
 | `crates/host` | `obskure-host.exe`: the native messaging host Chrome starts. A relay between stdio and the app's named pipe. Holds no keys and reads no secrets. |
 | `app/src-tauri` | `obskure.exe`: the only process that ever holds the vault key. |
 | `app/src` | React UI. |
+| `android` | Read-only native Android app. The vault key never leaves the PC. |
 | `extension` | Manifest V3 extension. Stores no passwords. |
 | `packages/ui` | Tokens, fonts, moon, shared components. |
 
 ## What it defends against
 
-1. **Stolen files.** Someone copies the vault, the backups, the whole disk. They get ciphertext that needs a 256-bit secret they do not have. Knowing the master password is not enough.
-2. **Known master password.** Shoulder surfing, a keylogger, reuse. Without this computer's TPM or the recovery key, the vault stays closed. In front of this computer, the app still asks for the authenticator code.
+1. **Stolen files.** Someone copies the vault, the backups, the whole disk. The normal device and recovery slots need a second secret. A trusted PC also holds a separate device-bound ticket. See SECURITY.md for limits.
+2. **Known master password.** Shoulder surfing, a keylogger, reuse. Without this computer's TPM or the recovery key, the vault stays closed. Outside a trusted session the app also checks an authenticator code.
 3. **Hostile web pages.** A page only ever receives the login saved for its own address, after the app itself checked the address.
 4. **Other programs on this computer, without admin rights.** They cannot replace the app or the extension (Program Files), read the memory of the app or of the processes that draw its window (process DACLs), or capture the window (content protection). Locking ends the processes that draw the window, so what they showed goes with them.
 
@@ -60,7 +61,7 @@ Payload: `{ items, totp: {secret, last_step}, recovery_key, pairings, settings, 
 
 Item: `{ id, kind: "login"|"note", title, username, password, urls, totp, notes, favorite, created_at, updated_at, password_updated_at, deleted_at, auto_saved_at, history: [{password, replaced_at}] }`. History keeps 10. Deleted items are purged after 30 days.
 
-`%APPDATA%\Obskure\settings.json` holds only what is needed while locked and is not sensitive: `launchAtLogin`, `autoUpdate`. Everything security relevant lives in the payload, where nothing else can change it.
+`%APPDATA%\Obskure\settings.json` holds only what is needed while locked and is not sensitive: `launchAtLogin`, `autoUpdate`. The idle and reveal policies live in the encrypted payload. Trust and phone pairing have separate device-bound files.
 
 ## Opening the vault
 
@@ -71,11 +72,17 @@ Item: `{ id, kind: "login"|"note", title, username, password, urls, totp, notes,
 
 Lost phone or new computer: `recover_begin(path?, password, recoveryKey)` opens the recovery slot, then a new authenticator must be set up before the vault opens. The device slot is rebuilt for the current machine.
 
+## Trusted PC
+
+After both factors, the checked trust option creates `vault.ticket` beside the vault. It is excluded from exports. Its 80 bytes are the issue time (u64 LE milliseconds), 24 random nonce bytes and the vault key sealed with XChaCha20-Poly1305. The issue time is authenticated data. The wrapping key comes from HKDF-SHA256 of the unsealed device secret with vault ID salt and `obskure/v1/trusted-pc` context.
+
+On launch and after a Windows session lock the ticker checks WTS for an active, unlocked session before and after opening. It rejects future or expired tickets and uses a fixed 30-day deadline. Automatic opening grants no recent authenticator code. Manual lock, the browser guard and account changes discard the local ticket. This is an app-enforced lifetime. Someone running as the user who copies the ticket and accesses the device key can ignore it.
+
 ## In memory
 
 - `VK` and a per-session memory key sit in pages held by `VirtualLock`, wiped on lock.
 - Passwords, notes, TOTP secrets and history stay encrypted in memory under the session key and are decrypted one at a time into `Zeroizing` buffers.
-- Lock wipes all of it: after `autoLockMinutes` of no input to Windows (default 10), when Windows locks, on sleep, on tray "Lock", on quit, and when a browser asks for more than 10 different logins in 5 minutes.
+- Windows lock, disconnect, quit and explicit lock wipe open vault state. Sleep itself does not. Without trust the idle timer applies. A browser requesting over 10 different logins in 5 minutes triggers a hard lock.
 - The global allocator wipes every block it frees, so strings our code handled on the way to and from the page leave nothing behind. Buffers WebView2 allocates itself are not covered.
 
 ## Process hardening (release builds)
@@ -100,7 +107,7 @@ Lost phone or new computer: `recover_begin(path?, password, recoveryKey)` opens 
 
 Channels work like Duckweed: `main` publishes `X.Y.Z` marked latest, `testing` publishes `X.Y.Z-testing.N` as a prerelease and refreshes the permanent `channel-testing` prerelease. A build only knows its own channel.
 
-Obskure contains no networking code. To update it runs `gh` (absolute path, never the current folder), which also makes private repositories work with the login already on this computer, or `curl.exe` when `gh` is missing. The only trust anchor is a minisign public key compiled into the app:
+The optional phone link is the only app socket (docs/PROTOCOL.md). For Windows updates the app runs `gh` (absolute path, never the current folder), which also makes private repositories work with the login already on this computer, or `curl.exe` when `gh` is missing. The only trust anchor is a minisign public key compiled into the app:
 
 1. Fetch `release.json` and `release.json.sig` for the channel. Verify the signature.
 2. Require same channel and a strictly newer version, so an old signed release cannot be replayed.
@@ -108,4 +115,6 @@ Obskure contains no networking code. To update it runs `gh` (absolute path, neve
 
 `release.json`: `{ "version", "channel", "tag", "notes", "pub_date", "installer": { "name", "size", "sha256" } }`.
 
-The app checks at start and every 6 hours when `autoUpdate` is on. It only installs on click.
+New manifests also describe the signed APK in `android` with the same name, size and SHA-256 fields. See docs/RELEASES.md for Android installation.
+
+The Windows app checks at start and every 6 hours when `autoUpdate` is on. It only installs on click.

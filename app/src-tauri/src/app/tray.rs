@@ -57,7 +57,7 @@ pub fn create(app: &AppHandle, actions: impl TrayActions) -> tauri::Result<TrayI
         app,
         &[
             &MenuItem::with_id(app, "open", "Open", true, None::<&str>)?,
-            &MenuItem::with_id(app, "lock", "Lock", true, None::<&str>)?,
+            &MenuItem::with_id(app, "lock", "Lock now", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],

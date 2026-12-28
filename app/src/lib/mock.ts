@@ -322,6 +322,7 @@ function validOtp(value: string): boolean {
 
 /** Every argument key used by a command in api.ts. */
 interface Args {
+  remember?: boolean;
   password: string;
   code: string;
   id: string;
@@ -365,6 +366,8 @@ class MockBackend {
   private skippedRows = false;
   private saveFailed = false;
   private lockedByGuard = false;
+  private phoneLinked = false;
+  private trustedUntil: number | null = null;
   private generated: Kept[] = [];
   private settings: Settings = {
     autoLockMinutes: 10,
@@ -507,7 +510,10 @@ class MockBackend {
       channel: "testing",
       sealedBy: this.sealedBy,
       lockAt: this.phase === "unlocked" ? this.lockAt : null,
-      lockSeconds: this.settings.autoLockMinutes * 60,
+      lockSeconds: this.trustedUntil ? 30 * 86400 : this.settings.autoLockMinutes * 60,
+      trustedUntil: this.trustedUntil,
+      phoneLinked: this.phoneLinked,
+      phoneLockPending: false,
       retryAt: this.retryAt && this.retryAt > Date.now() ? this.retryAt : null,
       needsRecovery: this.needsRecovery,
       saveFailed: this.saveFailed,
@@ -533,6 +539,7 @@ class MockBackend {
     if (phase === "unlocked") this.touch(true);
     if (phase !== "unlocked") {
       this.lockAt = null;
+      this.trustedUntil = null;
       this.grant = false;
     }
     if (phase === "code") {
@@ -545,7 +552,7 @@ class MockBackend {
   /** Any use counts as input, like the real idle timer. */
   private touch(silent = false): void {
     if (this.phase !== "unlocked") return;
-    this.lockAt = Date.now() + this.settings.autoLockMinutes * MINUTE;
+    this.lockAt = this.trustedUntil ?? Date.now() + this.settings.autoLockMinutes * MINUTE;
     if (!silent && Date.now() - this.lastStateSent > 5 * SECOND) {
       this.lastStateSent = Date.now();
       this.emit("state", this.state());
@@ -786,6 +793,7 @@ class MockBackend {
         this.lastCodeAt = Date.now();
         this.failedPasswords = 0;
         this.lockedByGuard = false;
+        this.trustedUntil = a.remember ? Date.now() + 30 * 86400000 : null;
         this.setPhase("unlocked");
         return;
       }
@@ -938,6 +946,17 @@ class MockBackend {
         this.importPreview = null;
         return { added };
       }
+      case "link_phone":
+        this.requireUnlocked();
+        this.checkCode(a.code);
+        this.phoneLinked = true;
+        this.emit("state", this.state());
+        return { address: "100.64.0.1", groups: Array(8).fill("TEST") };
+      case "unlink_phone":
+        this.requireUnlocked();
+        this.phoneLinked = false;
+        this.emit("state", this.state());
+        return;
       case "export_backup":
         this.requireUnlocked();
         await this.wait(700);

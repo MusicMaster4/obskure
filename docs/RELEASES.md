@@ -29,9 +29,9 @@ Actions, Release, Run workflow. Pick the branch (`main` or `testing`) and the bu
 
 ## What a run does
 
-1. **Version and checks** (Linux): resolve the version, stamp it into every `package.json`, `tauri.conf.json` and the Cargo manifests, build the UI and the extension, run the network guard, type checks, `bun test` and the core tests.
+1. **Version and checks** (Linux): resolve the version, stamp it into every `package.json`, `tauri.conf.json` and the Cargo manifests, build the UI, extension and unsigned APK, run Java protocol tests, the network guard, type checks, `bun test` and the core tests.
 2. **Windows checks** and **Windows build**, side by side. Checks: Clippy and the remaining Rust tests. Build: the host, the UI and the extension (`scripts/prepare.mjs`), the NSIS installer, the installer hook tests against the real `makensis`, and the extension packed as `obskure-extension.zip`.
-3. **Publish**: write the release notes (commit subjects since the previous release), write and sign `release.json`, upload everything to a draft release, check every file name and size, then publish. For a beta, update `channel-testing`: installers first, then `release.json` and its signature, then remove older installers.
+3. **Publish**: sign the APK, check its signing certificate, write release notes, write and sign `release.json`, upload everything to a draft release, check every file name and size, then publish. For a beta, update `channel-testing`: installers first, then `release.json` and its signature, then remove older installers.
 
 The signing key is only available to the publish step, which runs on a fresh runner and does not compile anything.
 
@@ -40,15 +40,23 @@ The signing key is only available to the publish step, which runs on a fresh run
 | File | Release |
 | --- | --- |
 | `Obskure_X.Y.Z_x64-setup.exe` | Its version. Betas also on `channel-testing`. |
+| `obskure.apk` | Stable release. |
+| `obskure-testing.apk` | Beta release and `channel-testing`. |
 | `obskure-extension.zip` | Its version. The same files the installer puts in `extension\`. |
 | `release.json`, `release.json.sig` | Its version. Betas also on `channel-testing`. |
 | `obskure-testing-setup.exe` | `channel-testing` only: the newest beta under a fixed name, for download links. |
+
+## Android
+
+Build with JDK 17, Android platform 35 and Build Tools 36.0.0. Run `bun scripts/android.mjs 1.0.1-testing.3` for an unsigned APK in `target/android`. The build uses the same version resolver as Windows. Stable uses package `dev.obskure.phone` and testing adds `.testing`. The code is (major * 10000 + minor * 100 + patch) * 1000 + beta iteration (0 on stable). Iterations above 999 fail the build.
+
+Android compares its version with the linked Windows build or its verified update offer, only within the same channel. Updates opens the fixed channel APK in the system browser, also available without a PC. Android enforces package signing continuity and blocks normal downgrades. The APK digest is included in the signed manifest for independent verification. Android does not itself verify minisign. Verify the first install with `apksigner verify --print-certs` and the certificate digest in IDS.md.
 
 ## How an install finds updates
 
 Stable installs read `release.json` from the latest release, which GitHub never sets to a prerelease. Beta installs read it from `channel-testing`, which only beta runs write.
 
-With the GitHub CLI, which also works for the private repository with the login already on the computer:
+With the GitHub CLI:
 
 ```sh
 gh release download --repo MusicMaster4/obskure --pattern "release.json*"                  # stable
@@ -97,12 +105,12 @@ To roll back, publish a fix. Installs never move to an older version.
 2. **Environment.** Settings, Environments, New environment `release`. Under deployment branches, allow only `main` and `testing`. Add two secrets there:
    - `TAURI_SIGNING_PRIVATE_KEY`: the contents of the private key file, not its path.
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
+   - `ANDROID_KEYSTORE` holds the base64 PKCS12 file with alias `obskure`. Keep a private backup.
+   - `ANDROID_STORE_PASSWORD` opens the store and key. Both channels use the same certificate.
 
    Repository secrets with the same names also work, but then any branch's workflow can reach them. If the environment does not exist, GitHub creates it on the first run without the branch rule.
 3. **Permissions.** Each job asks for what it needs (`contents: write` only for publishing), so the default read-only workflow token is enough.
-4. **Computers that install Obskure** need `gh auth login` with an account that can read the repository, as long as it is private.
-
-Windows runners count double against a private repository's Actions minutes, so documentation-only pushes skip the release.
+4. Documentation-only pushes skip the release.
 
 ## Checks you can run locally
 

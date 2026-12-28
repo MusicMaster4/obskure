@@ -10,6 +10,7 @@ pub mod harden;
 pub mod instance;
 pub mod login;
 pub mod paths;
+mod phone;
 pub mod pipe;
 pub mod print;
 pub mod qr;

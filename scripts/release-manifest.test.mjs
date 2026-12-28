@@ -48,6 +48,16 @@ function outDir() {
 const signingEnv = () => ({ ...process.env, TAURI_SIGNING_PRIVATE_KEY: secretKey, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: PASSWORD });
 
 describe("release.json", () => {
+  test("binds the signed APK hash and file name to its channel", () => {
+    const apk = path.join(dir, "obskure-testing.apk");
+    writeFileSync(apk, "synthetic");
+    const args = { version: "1.2.3-testing.4", installer: fakeInstaller(), apk, out: outDir() };
+    const { manifest } = writeRelease(args);
+    expect(manifest.android).toEqual({ name: "obskure-testing.apk", size: 9,
+      sha256: createHash("sha256").update("synthetic").digest("hex") });
+    expect(() => writeRelease({ ...args, version: "1.2.3" })).toThrow("Wrong APK");
+  });
+
   test("has exactly the documented fields, in order", () => {
     const manifest = buildManifest({
       version: "1.2.3-testing.4",

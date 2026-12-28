@@ -123,7 +123,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         recycler.set_lock(move || {
             // Work holding an open vault closes it when it returns, and reports the lock then.
             let open = session.is_unlocked();
-            session.lock();
+            session.lock_now();
             open
         });
     }
@@ -137,7 +137,7 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
                 // A lock screen drawn while the key would not open took the vault for
                 // another computer's. Locking again draws it anew.
                 if late && session.state().phase == Phase::Locked {
-                    session.lock();
+                    session.pause();
                 }
                 session.refresh_device();
             })?;
@@ -185,12 +185,22 @@ pub fn init(app: &AppHandle, options: Options) -> Result<(), Box<dyn std::error:
         &exe,
     );
 
-    let locker = recycler.clone();
-    let watcher = Watcher::start(move |_| locker.lock()).ok();
+    let locker = session.clone();
+    let windows = recycler.clone();
+    let watcher = Watcher::start(move |_| {
+        let was_open = locker.is_unlocked() || locker.state().phase == Phase::Code;
+        locker.pause();
+        if !was_open {
+            windows.renew();
+        }
+    })
+    .ok();
+    crate::phone::start(&session, &updater)?;
     let ticker = session.clone();
     thread::Builder::new()
         .name("obskure-tick".into())
         .spawn(move || loop {
+            ticker.resume_when_active(system::active_session);
             ticker.tick();
             thread::sleep(TICK);
         })?;

@@ -14,6 +14,7 @@ mod flows;
 mod guard;
 mod ops;
 mod state;
+mod trust;
 
 pub use flows::{EnrollmentView, NewKey};
 pub use state::{AppState, Phase};
@@ -62,6 +63,7 @@ pub struct Parts {
 }
 
 pub struct Session {
+    pub(crate) phone: crate::phone::Phone,
     env: Env,
     vault_path: PathBuf,
     idle: Box<dyn Fn() -> u64 + Send + Sync>,
@@ -122,6 +124,8 @@ pub(crate) struct Inner {
     restore: Option<(Box<Restore>, PathBuf)>,
     import: Option<(ImportPlan, PathBuf)>,
     lock_requested: bool,
+    resume_pending: bool,
+    trusted_until: Option<u64>,
     /// The vault's autoLockMinutes, remembered while it is closed.
     lock_minutes: u32,
     /// The last save did not reach the disk. Kept while locked: what it reports is still true.
@@ -210,6 +214,7 @@ impl Session {
             needs_recovery: false,
         };
         let session = Session {
+            phone: crate::phone::Phone::new(&parts.vault_path),
             env: parts.env,
             vault_path: parts.vault_path,
             idle: parts.idle,
@@ -225,6 +230,8 @@ impl Session {
                 restore: None,
                 import: None,
                 lock_requested: false,
+                resume_pending: true,
+                trusted_until: None,
                 lock_minutes: DEFAULT_LOCK_MINUTES,
                 save_failed: false,
                 locked_by_guard: false,
@@ -344,7 +351,20 @@ impl Session {
 
     /// Closes the vault and forgets every flow in progress. Safe to call at any time.
     pub fn lock(&self) {
+        self.close(false);
+    }
+
+    /// Drop everything in memory but retain the local sign-in across Windows locks and exits.
+    pub fn pause(&self) {
+        self.close(true);
+    }
+
+    fn close(&self, resume: bool) {
         let mut g = self.inner();
+        g.resume_pending = resume && (g.trusted_until.is_some() || g.resume_pending);
+        if !resume {
+            self.forget(&mut g);
+        }
         g.setup = None;
         g.restore = None;
         g.import = None;
@@ -393,6 +413,11 @@ impl Session {
         work: impl FnOnce(&mut Vault, &mut Option<(ImportPlan, PathBuf)>) -> Result<T, ApiError>,
     ) -> ApiResult<T> {
         let mut g = self.ready();
+        if g.trusted_until.is_some() && !g.trusted(self.env.now()) {
+            drop(g);
+            self.lock();
+            return Err(ApiError::LOCKED);
+        }
         let inner = &mut *g;
         let was_failing = inner.save_failed;
         let result = match &mut inner.stage {
@@ -420,6 +445,14 @@ impl Session {
         work: impl FnOnce(&mut Vault) -> Result<T, ApiError>,
     ) -> ApiResult<T> {
         let mut lease = self.lease(|s| matches!(s, Stage::Unlocked(_)), ApiError::LOCKED)?;
+        let expired = {
+            let g = self.inner();
+            g.trusted_until.is_some() && !g.trusted(self.env.now())
+        };
+        if expired {
+            self.lock();
+            return Err(ApiError::LOCKED);
+        }
         let result = match lease.stage() {
             Stage::Unlocked(v) => work(v),
             _ => unreachable!("accepted above"),
@@ -437,6 +470,7 @@ impl Session {
         let now = self.env.now();
         let g = self.inner();
         let lock = match &g.stage {
+            Stage::Unlocked(_) if g.trusted_until.is_some() => !g.trusted(now),
             Stage::Unlocked(_) => (self.idle)() >= u64::from(g.lock_minutes) * 60_000,
             Stage::Code(p) => now > p.expires_at(),
             _ => false,
@@ -470,4 +504,4 @@ impl Session {
 #[cfg(all(test, feature = "test-support"))]
 mod bridge_tests;
 #[cfg(all(test, feature = "test-support"))]
-mod tests;
+pub(crate) mod tests;

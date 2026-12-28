@@ -2,6 +2,7 @@ use super::pending::PendingVault;
 use super::restore::Restore;
 use super::slots::{self, Fresh};
 use super::Core;
+use super::Vault;
 use crate::device::Provider;
 use crate::env::Env;
 use crate::error::Result;
@@ -33,6 +34,12 @@ impl LockedVault {
 
     pub(crate) fn from_parts(env: Env, path: PathBuf, file: VaultBytes) -> Self {
         LockedVault { env, path, file }
+    }
+
+    pub fn resume(&self, ticket: &[u8]) -> Result<(Vault, u64)> {
+        let (key, expires) = super::trust::open(&self.env, &self.file.header, ticket)?;
+        let core = Core::open(self.env.clone(), self.path.clone(), self.file.clone(), key)?;
+        Ok((Vault::resumed(core), expires))
     }
 
     pub fn path(&self) -> &Path {

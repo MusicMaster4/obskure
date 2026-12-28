@@ -34,7 +34,7 @@ export function idsPublicKey(idsText) {
 
 export function parseArgs(argv) {
   const args = { sign: false };
-  const valued = new Set(["--version", "--installer", "--out", "--notes-file", "--date", "--public-key"]);
+  const valued = new Set(["--version", "--installer", "--apk", "--out", "--notes-file", "--date", "--public-key"]);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (valued.has(arg)) {
@@ -103,6 +103,12 @@ export function writeRelease(args, { env = process.env, idsText, cli } = {}) {
   const installer = describeInstaller(args.installer);
   const notes = args.notesFile ? readFileSync(args.notesFile, "utf8") : "";
   const manifest = buildManifest({ version: args.version, notes, date: args.date ?? Date.now(), installer });
+  if (args.apk) {
+    const name = manifest.channel === "testing" ? "obskure-testing.apk" : "obskure.apk";
+    const bytes = readFileSync(args.apk);
+    if (path.basename(args.apk) !== name || !bytes.length) throw new Error("Wrong APK for channel");
+    manifest.android = { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+  }
   const manifestPath = path.join(args.out, MANIFEST);
   const signaturePath = path.join(args.out, SIGNATURE);
   const body = `${JSON.stringify(manifest, null, 2)}\n`;

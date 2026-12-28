@@ -32,6 +32,8 @@ const COMMANDS: &[&str] = &[
     "import_pick",
     "import_commit",
     "export_backup",
+    "link_phone",
+    "unlink_phone",
     "get_settings",
     "set_settings",
     "change_master",

@@ -7,7 +7,7 @@ use obskure_core::{
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex as StdMutex;
 
-pub(super) const PASSWORD: &str = "correct horse battery staple velvet";
+pub(crate) const PASSWORD: &str = "correct horse battery staple velvet";
 const START: u64 = 1_800_000_000_000;
 
 #[derive(Default)]
@@ -37,8 +37,8 @@ impl Sink for Recorder {
     }
 }
 
-pub(super) struct Rig {
-    pub(super) session: Session,
+pub(crate) struct Rig {
+    pub(crate) session: Session,
     pub(super) clock: Arc<ManualClock>,
     idle: Arc<AtomicU64>,
     pub(super) board: Arc<FakeBoard>,
@@ -99,12 +99,12 @@ fn rig_on(dir: PathBuf, clock: Arc<ManualClock>, device: Arc<MemoryDevice>) -> R
     }
 }
 
-pub(super) fn rig(name: &str) -> Rig {
+pub(crate) fn rig(name: &str) -> Rig {
     rig_at(scratch(name), Arc::new(ManualClock::new(START)))
 }
 
 /// A vault set up and open. Returns the TOTP secret and the recovery key.
-pub(super) fn onboard(r: &Rig) -> (Totp, String) {
+pub(crate) fn onboard(r: &Rig) -> (Totp, String) {
     let view = r.session.setup_begin(PASSWORD).unwrap();
     let totp = Totp::parse(view.secret()).unwrap();
     let key = r
@@ -119,7 +119,7 @@ pub(super) fn onboard(r: &Rig) -> (Totp, String) {
 }
 
 /// The next unused authenticator code.
-pub(super) fn next_code(r: &Rig, totp: &Totp) -> String {
+pub(crate) fn next_code(r: &Rig, totp: &Totp) -> String {
     r.clock.advance(30_000);
     totp.code(r.clock.now_ms())
 }
@@ -656,4 +656,56 @@ fn pairings_keep_the_bridge_id() {
     r.session.lock();
     assert!(r.session.pairings().is_empty());
     assert!(r.session.pairing_key(id).is_none());
+}
+
+#[test]
+fn trusted_pc_resumes_only_when_active_and_never_refreshes_the_deadline() {
+    let device = Arc::new(MemoryDevice::new("remembered"));
+    let r = rig_on(
+        scratch("remember"),
+        Arc::new(ManualClock::new(START)),
+        device.clone(),
+    );
+    let (totp, _) = onboard(&r);
+    let id = login(&r);
+    r.session.lock();
+    r.session.unlock(PASSWORD).unwrap();
+    r.session.sign_in(&next_code(&r, &totp), true).unwrap();
+    let end = r.clock.now_ms() + trust::TERM;
+    assert_eq!(r.session.state().lock_at, Some(end));
+    r.idle.store(60 * 60 * 1000, Ordering::SeqCst);
+    r.session.tick();
+    assert!(r.session.is_unlocked());
+    r.session.pause();
+    r.session.resume_when_active(|| false);
+    assert!(!r.session.is_unlocked());
+    r.session.resume_when_active(|| true);
+    assert!(r.session.is_unlocked());
+    assert_eq!(
+        code(r.session.reveal(&id, RevealField::Password).unwrap_err()),
+        Code::CodeRequired
+    );
+    r.session.pause();
+    r.clock.advance(trust::TERM - 1);
+    let restart = rig_on(r.dir.clone(), r.clock.clone(), device);
+    restart.session.resume_when_active(|| true);
+    assert_eq!(restart.session.state().lock_at, Some(end));
+    r.clock.advance(1);
+    restart.session.tick();
+    restart.session.resume_when_active(|| true);
+    assert!(!restart.session.is_unlocked());
+}
+
+#[test]
+fn manual_lock_revokes_local_trust() {
+    let r = rig("manual-lock");
+    let (totp, _) = onboard(&r);
+    r.session.lock();
+    r.session.unlock(PASSWORD).unwrap();
+    r.session.sign_in(&next_code(&r, &totp), true).unwrap();
+    assert!(r.session.state().trusted_until.is_some());
+    r.session.lock_now();
+    assert!(!r.dir.join("vault.ticket").exists());
+    r.session.resume_when_active(|| true);
+    assert!(!r.session.is_unlocked());
 }

@@ -6,7 +6,7 @@ use crate::{
     updater::{UpdateStatus, Updater},
 };
 use hmac::{Hmac, KeyInit, Mac};
-use obskure_core::{PhoneLink, RecoveryGroups};
+use obskure_core::{PhoneInvite, PhoneLink};
 use sha2::Sha256;
 use std::{
     fs,
@@ -19,6 +19,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use zeroize::Zeroizing;
 
 const PORT: u16 = 45893;
 const POLL: u8 = 1;
@@ -26,6 +27,8 @@ const SYNC: u8 = 2;
 const LOCK: u8 = 3;
 const ACK: u8 = 4;
 const VERSION: u8 = 5;
+const PAIR: u8 = 6;
+const PAIRED: u8 = 5;
 const RELEASE: u8 = 4;
 const OK: u8 = 0;
 const LOCK_PHONE: u8 = 1;
@@ -56,6 +59,7 @@ pub(crate) fn address() -> Option<Ipv4Addr> {
 
 #[derive(Default)]
 struct State {
+    invite: Option<Arc<PhoneInvite>>,
     link: Option<Arc<PhoneLink>>,
     pending: Option<[u8; 16]>,
 }
@@ -84,8 +88,22 @@ impl Phone {
         (g.link.is_some(), g.pending.is_some())
     }
 
+    pub(crate) fn cancel_invite(&self) {
+        self.state().invite = None;
+    }
+
+    fn listening(&self, now: u64) -> bool {
+        let mut g = self.state();
+        if g.invite.as_ref().is_some_and(|i| !i.valid_at(now)) {
+            g.invite = None;
+        }
+        g.link.is_some() || g.invite.is_some()
+    }
+
     fn queue(&self) {
         let mut g = self.state();
+        // Prevent a claim between queuing a remote lock and closing the vault.
+        g.invite = None;
         if g.link.is_none() {
             return;
         }
@@ -119,20 +137,44 @@ impl Session {
         &self,
         password: &str,
         code: &str,
-    ) -> ApiResult<(Ipv4Addr, RecoveryGroups)> {
+    ) -> ApiResult<(Ipv4Addr, Zeroizing<String>)> {
         let ip = address().ok_or(ApiError::App(Code::Offline))?;
-        let result = self.with_vault_out(|v| {
-            let (link, groups) = v.link_phone(&self.phone.path, password, code)?;
+        let (invite, token) = self.with_vault_out(|v| Ok(v.invite_phone(password, code)?))?;
+        self.with_vault(|_, _| {
             let mut g = self.phone.state();
-            let _ = fs::remove_file(self.phone.path.with_extension("pending"));
-            *g = State {
-                link: Some(Arc::new(link)),
-                pending: None,
-            };
-            Ok((ip, groups))
-        });
+            if g.link.is_some() || self.phone.path.is_file() {
+                return Err(ApiError::INVALID);
+            }
+            g.invite = Some(Arc::new(invite));
+            Ok((ip, token))
+        })
+    }
+
+    fn claim_phone(&self, invite: &Arc<PhoneInvite>) -> Option<Vec<u8>> {
+        let response = self
+            .with_vault(|v, _| {
+                let mut g = self.phone.state();
+                if !g
+                    .invite
+                    .as_ref()
+                    .is_some_and(|live| Arc::ptr_eq(live, invite))
+                    || g.link.is_some()
+                {
+                    return Err(ApiError::EXPIRED);
+                }
+                let (link, encrypted) = v.accept_phone(&self.phone.path, invite)?;
+                let _ = fs::remove_file(self.phone.path.with_extension("pending"));
+                *g = State {
+                    link: Some(Arc::new(link)),
+                    ..State::default()
+                };
+                let mut reply = vec![PAIRED];
+                reply.extend(encrypted);
+                Ok(reply)
+            })
+            .ok()?;
         self.publish();
-        result
+        Some(response)
     }
 
     fn phone_reply(&self, link: &Arc<PhoneLink>, op: u8, token: &[u8]) -> Option<Vec<u8>> {
@@ -189,8 +231,8 @@ impl Session {
     }
 }
 
-fn mac(link: &PhoneLink, parts: &[&[u8]]) -> Hmac<Sha256> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(link.key()).expect("HMAC accepts any key");
+fn mac(key: &[u8; 32], parts: &[&[u8]]) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key");
     for part in parts {
         mac.update(part);
     }
@@ -198,8 +240,9 @@ fn mac(link: &PhoneLink, parts: &[&[u8]]) -> Hmac<Sha256> {
 }
 
 fn exchange(session: &Session, stream: &mut TcpStream) -> io::Result<()> {
-    let Some(link) = session.phone.state().link.clone() else {
-        return Ok(());
+    let (invite, link) = {
+        let g = session.phone.state();
+        (g.invite.clone(), g.link.clone())
     };
     let timeout = Some(Duration::from_secs(3));
     stream.set_read_timeout(timeout)?;
@@ -210,16 +253,27 @@ fn exchange(session: &Session, stream: &mut TcpStream) -> io::Result<()> {
     let mut request = [0; 49];
     stream.read_exact(&mut request)?;
     let (body, tag) = request.split_at(17);
-    if mac(&link, &[b"request", &challenge, body])
+    let key = match (&invite, &link, body[0]) {
+        (Some(i), None, PAIR) if i.valid_at(session.env().now()) => i.key(),
+        (None, Some(l), op) if op != PAIR => l.key(),
+        _ => return Ok(()),
+    };
+    if mac(key, &[b"request", &challenge, body])
         .verify_slice(tag)
         .is_err()
     {
         return Ok(());
     }
-    let Some(reply) = session.phone_reply(&link, body[0], &body[1..]) else {
+    let response = match &invite {
+        Some(i) => session.claim_phone(i),
+        None => link
+            .as_ref()
+            .and_then(|l| session.phone_reply(l, body[0], &body[1..])),
+    };
+    let Some(reply) = response else {
         return Ok(());
     };
-    let proof = mac(&link, &[b"response", &challenge, body, &reply])
+    let proof = mac(key, &[b"response", &challenge, body, &reply])
         .finalize()
         .into_bytes();
     stream.write_all(&(reply.len() as u32).to_be_bytes())?;
@@ -252,7 +306,7 @@ pub(crate) fn start(session: &Arc<Session>, updater: &Arc<Updater>) -> io::Resul
                         }
                     }
                 }
-                if !phone.status().0 {
+                if !phone.listening(session.env().now()) {
                     listener = None;
                     refresh = Instant::now();
                     thread::sleep(Duration::from_millis(500));
@@ -295,16 +349,26 @@ mod tests {
         let r = rig("phone");
         let (totp, _) = onboard(&r);
         let s = &r.session;
-        let link = s
-            .with_vault_out(|v| {
-                Ok(
-                    v.link_phone(&s.phone.path, PASSWORD, &next_code(&r, &totp))?
-                        .0,
-                )
-            })
-            .unwrap();
-        let link = Arc::new(link);
-        s.phone.state().link = Some(link.clone());
+        let make_invite = || {
+            let (invite, _) = s
+                .with_vault_out(|v| Ok(v.invite_phone(PASSWORD, &next_code(&r, &totp))?))
+                .unwrap();
+            let invite = Arc::new(invite);
+            s.phone.state().invite = Some(invite.clone());
+            invite
+        };
+        let canceled = make_invite();
+        assert!(s.phone.listening(s.env().now()));
+        assert!(!s.phone.status().0);
+        s.phone.cancel_invite();
+        assert!(!s.phone.listening(s.env().now()));
+        let invite = make_invite();
+        assert!(s.claim_phone(&canceled).is_none());
+        assert!(!s.phone.path.exists());
+        assert_eq!(s.claim_phone(&invite).unwrap()[0], PAIRED);
+        assert!(s.claim_phone(&invite).is_none());
+        s.phone.cancel_invite();
+        let link = s.phone.state().link.clone().unwrap();
         assert_eq!(s.phone_reply(&link, SYNC, &[]).unwrap()[0], COPY);
         s.lock_now();
         let pending = s.phone_reply(&link, POLL, &[]).unwrap();

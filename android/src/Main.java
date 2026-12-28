@@ -28,7 +28,10 @@ public final class Main extends Activity {
     private FrameLayout root;
     private LinearLayout page;
     private TextView status, revealed;
-    private EditText address, code;
+    private static final int CAMERA_REQUEST = 1;
+    private boolean scanOnResume;
+    private Scanner scanner;
+    private Invite invite;
     private Button action;
     private Store store;
     private byte[] copyKey;
@@ -69,21 +72,19 @@ public final class Main extends Activity {
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
+        if (scanOnResume) beginScan();
         if (store != null && store.pending) ui.post(retryLock);
     }
 
     @Override protected void onPause() {
         foreground = false;
         ui.removeCallbacks(retryLock);
-        if (vault != null) lock("");
+        if (scanner != null || vault != null) lock("");
         super.onPause();
     }
 
     @Override protected void onStop() {
-        if (prompt == null) {
-            if (code != null) code.setText("");
-            if (action != null && !action.isEnabled()) lock("");
-        }
+        if (prompt == null && action != null && !action.isEnabled()) lock("");
         super.onStop();
     }
 
@@ -101,7 +102,8 @@ public final class Main extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (detail) list();
+        if (scanner != null) lock("");
+        else if (detail) list();
         else if (vault != null) lock("");
         else super.onBackPressed();
     }
@@ -120,7 +122,6 @@ public final class Main extends Activity {
         detail = false;
         rebuild = null;
         root.removeAllViews();
-        address = code = null;
         action = null;
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -198,18 +199,16 @@ public final class Main extends Activity {
         page.addView(moon, lp);
         text("Obskure", 40, BONE, display, 14).setGravity(Gravity.CENTER);
         if (store == null) {
-            text("On your PC, open Settings > Security > Link phone. Connect both devices to Tailscale.",
+            text("Connect both devices to Tailscale. On your PC, open Settings > Security > Link phone.",
                 16, ASH, sans, 14).setGravity(Gravity.CENTER);
-            address = input("PC address", InputType.TYPE_CLASS_PHONE);
-            code = input("Link key", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(48)});
         } else if (store.pending) {
             notice = "PC lock pending";
             LockJob.schedule(this);
             ui.removeCallbacks(retryLock);
             ui.postDelayed(retryLock, 3000);
         }
-        action = button(store == null ? "Link PC" : "Unlock", true, this::authenticate);
+        action = store == null ? button("Scan QR code", true, this::scan)
+            : button("Unlock", true, this::authenticate);
         if (store != null) {
             button("Lock now", false, this::both);
             button("Remove this copy", false, this::confirmRemove);
@@ -241,19 +240,59 @@ public final class Main extends Activity {
             }).show();
     }
 
-    private void authenticate() {
+    private void scan() {
         if (!getSystemService(KeyguardManager.class).isDeviceSecure()) {
             status.setText("Set a screen lock in Android first.");
+        } else if (checkSelfPermission(android.Manifest.permission.CAMERA) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_REQUEST);
+        } else beginScan();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        if (request != CAMERA_REQUEST || store != null) return;
+        if (grants.length == 0 || grants[0] != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            status.setText("Allow camera access in Android settings to scan.");
+        } else if (foreground) beginScan();
+        else scanOnResume = true;
+    }
+
+    private void beginScan() {
+        scanOnResume = false;
+        if (store != null || scanner != null) return;
+        screen(false);
+        text("Scan QR code", 34, BONE, display, 0);
+        text("Center the code from your PC.", 16, ASH, sans, 8);
+        scanner = new Scanner(this, scanned -> {
+            stopScanner();
+            gate("");
+            if (store != null || !foreground) { scanned.close(); return; }
+            invite = scanned;
+            authenticate();
+        }, this::lock);
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, 0, 1);
+        layout.gravity = Gravity.CENTER_HORIZONTAL;
+        layout.setMargins(0, dp(20), 0, dp(8));
+        page.addView(scanner, layout);
+        button("Cancel", false, () -> lock(""));
+    }
+
+    private void stopScanner() {
+        if (scanner != null) scanner.stop();
+        scanner = null;
+    }
+
+    private void clearInvite() {
+        if (invite != null) invite.close();
+        invite = null;
+    }
+
+    private void authenticate() {
+        if (!getSystemService(KeyguardManager.class).isDeviceSecure()) {
+            clearInvite();
+            status.setText("Set a screen lock in Android first.");
             return;
-        }
-        if (store == null) {
-            try {
-                Wire.address(address.getText().toString().trim());
-                Arrays.fill(Wire.key(code.getText()), (byte) 0);
-            } catch (Exception e) {
-                status.setText("Check the PC address and 32-character key.");
-                return;
-            }
         }
         ui.removeCallbacks(retryLock);
         action.setEnabled(false);
@@ -266,7 +305,7 @@ public final class Main extends Activity {
             .authenticate(prompt, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                 @Override public void onAuthenticationError(int n, CharSequence message) {
                     prompt = null;
-                    if (id == generation) { action.setEnabled(true); ui.post(retryLock); }
+                    if (id == generation) { clearInvite(); action.setEnabled(true); ui.post(retryLock); }
                 }
                 @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
                     prompt = null;
@@ -277,25 +316,26 @@ public final class Main extends Activity {
 
     private void open(int id) {
         Store saved = store;
-        String host = saved == null ? address.getText().toString().trim() : saved.host;
-        byte[] secret;
-        try {
-            secret = saved == null ? Wire.key(code.getText()) : null;
-            if (code != null) code.setText("");
-        } catch (IOException e) { lock("Check the link key."); return; }
+        Invite scanned = invite;
+        invite = null;
         status.setText(saved == null ? "Linking..." : "Opening...");
         io.execute(() -> {
             byte[] key = null;
             try {
                 Store next;
-                if (secret != null) {
-                    byte[] auth = Wire.mac(secret, "auth");
+                if (scanned != null) {
+                    byte[] proof = scanned.auth();
+                    byte[] response;
+                    try { response = Store.request(this, scanned.host, proof, Wire.PAIR, null); }
+                    finally { Arrays.fill(proof, (byte) 0); }
+                    byte[] secret = scanned.unwrap(response);
                     try {
                         key = Wire.mac(secret, "copy");
-                        byte[] response = Store.request(this, host, auth, Wire.SYNC, null);
-                        if (response[0] != Wire.COPY) throw new IOException();
-                        next = Store.link(host, auth, key, Arrays.copyOfRange(response, 1, response.length));
-                    } finally { Arrays.fill(auth, (byte) 0); }
+                        byte[] auth = Wire.mac(secret, "auth");
+                        try {
+                            next = Store.link(scanned.host, auth, key, Arrays.copyOfRange(response, 49, response.length));
+                        } finally { Arrays.fill(auth, (byte) 0); }
+                    } finally { Arrays.fill(secret, (byte) 0); }
                 } else {
                     key = saved.unlock();
                     next = saved;
@@ -320,11 +360,11 @@ public final class Main extends Activity {
                 });
             } catch (Exception e) {
                 ui.post(() -> {
-                    if (id == generation) lock(saved == null ? "Check Tailscale, the link key and the unlocked PC." :
+                    if (id == generation) lock(saved == null ? "Check Tailscale. If the PC says linked, unlink first. Scan a fresh code." :
                         "Could not open the copy. Try again or relink.");
                 });
             } finally {
-                if (secret != null) Arrays.fill(secret, (byte) 0);
+                if (scanned != null) scanned.close();
                 if (key != null) Arrays.fill(key, (byte) 0);
             }
         });
@@ -438,6 +478,8 @@ public final class Main extends Activity {
     }
 
     private void wipe() {
+        stopScanner();
+        clearInvite();
         hide();
         ui.removeCallbacks(refresh);
         if (copyKey != null) Arrays.fill(copyKey, (byte) 0);

@@ -361,6 +361,7 @@ impl Session {
 
     fn close(&self, resume: bool) {
         let mut g = self.inner();
+        self.phone.cancel_invite();
         g.resume_pending = resume && (g.trusted_until.is_some() || g.resume_pending);
         if !resume {
             self.forget(&mut g);

@@ -30,9 +30,11 @@ Keep **Ask for the code again** at **After 5 min**, or choose **Every time** to 
 ## Android
 
 1. Install Tailscale and sign in to the same tailnet on both devices. Allow TCP 45893 from the phone to the PC in your tailnet and Windows firewall. Keep the PC app running.
-2. On the unlocked PC, open **Settings > Security > Link phone**. Enter your master password and a fresh code.
-3. Enter the displayed Tailscale address and link key on the phone. Confirm with your Android screen lock or strong biometric. Keep the link key private.
+2. On the unlocked PC, open **Settings > Security > Link phone**. Enter your master password and a fresh authenticator code. Select **Show QR code**.
+3. On Android, tap **Scan QR code**, allow camera access and scan the PC screen. Confirm with your screen lock or strong biometric. Keep the code private. It works once for up to two minutes.
 4. Check the saved date on the phone. **Sync now** refreshes the copy when the PC vault is open. Open the Android app after changes. It syncs on unlock and while the list is open. The last successful copy works without the PC.
+
+Use the latest app on both devices for QR pairing. Existing links keep working. If a link was interrupted and the PC shows **Linked phone** but the phone still asks to scan, choose **Unlink** on the PC and start again.
 
 **Lock now** locks this device first. The other device locks on the next authenticated contact. An offline device cannot receive a lock until it reconnects. The phone already locks when it leaves the foreground. **Unlink** stops future copies. **Remove this copy** deletes the phone's local copy. A key change or recovery requires a new link.
 

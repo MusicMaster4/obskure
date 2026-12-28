@@ -12,8 +12,8 @@ import javax.crypto.spec.*;
 
 // No DNS, HTTP, redirects or generic destinations. See docs/PROTOCOL.md.
 final class Wire {
-    static final int POLL = 1, SYNC = 2, LOCK = 3, ACK = 4, VERSION = 5;
-    static final int OK = 0, LOCK_PHONE = 1, COPY = 2, UNAVAILABLE = 3, RELEASE = 4;
+    static final int POLL = 1, SYNC = 2, LOCK = 3, ACK = 4, VERSION = 5, PAIR = 6;
+    static final int OK = 0, LOCK_PHONE = 1, COPY = 2, UNAVAILABLE = 3, RELEASE = 4, PAIRED = 5;
     static final int MAX = 16 * 1024 * 1024 + 28;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -32,11 +32,11 @@ final class Wire {
     }
 
     static byte[] key(CharSequence input) throws IOException {
+        if (input.length() != 32) throw new IOException();
         byte[] raw = new byte[20];
         int acc = 0, bits = 0, count = 0;
         for (int i = 0; i < input.length(); i++) {
-            char c = Character.toUpperCase(input.charAt(i));
-            if (c == '-' || Character.isWhitespace(c)) continue;
+            char c = input.charAt(i);
             int symbol = "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c);
             if (symbol < 0 || count >= raw.length) throw new IOException();
             acc = (acc << 5) | symbol;
@@ -72,11 +72,14 @@ final class Wire {
             out.write(request);
             out.write(mac(auth, "request", challenge, request));
             int length = in.readInt();
-            if (length < 1 || length > MAX + 1) throw new IOException();
+            if (op == PAIR) {
+                if (length < 49 + 40 || length > 49 + MAX) throw new IOException();
+            } else if (length < 1 || length > MAX + 1) throw new IOException();
             byte[] data = new byte[length], proof = new byte[32];
             in.readFully(data);
             in.readFully(proof);
             if (!MessageDigest.isEqual(proof, mac(auth, "response", challenge, request, data))) throw new IOException();
+            if (op == PAIR && data[0] == PAIRED) return data;
             if (data[0] == RELEASE && op == VERSION && length <= 48) return data;
             if (data[0] == LOCK_PHONE && length == 17 || data[0] == COPY && length >= 41 && op == SYNC ||
                 (data[0] == OK || data[0] == UNAVAILABLE) && length == 1) return data;

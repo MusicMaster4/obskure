@@ -22,10 +22,6 @@ impl RecoveryKey {
         Ok(RecoveryKey(bytes))
     }
 
-    pub(crate) fn display_groups(bytes: Zeroizing<[u8; BYTES]>) -> RecoveryGroups {
-        Self(bytes).groups()
-    }
-
     /// Reads a typed key forgivingly: any case, whitespace and dashes ignored,
     /// `I` and `L` read as `1`, `O` as `0`.
     pub fn parse(text: &str) -> Result<Self> {

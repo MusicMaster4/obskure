@@ -35,6 +35,8 @@
 .srow-below { --ob-field: var(--chamber); --ob-field-filled: var(--lift); padding: 4px 18px 20px; animation: screen-in var(--slow) var(--ease); }
 .sform { display: flex; flex-direction: column; gap: 16px; max-width: 420px; padding-top: 12px; border-top: 1px solid var(--line); }
 .sform .actions { margin-top: 4px; }
+.phone-qr { max-width: none; align-items: center; text-align: center; }
+.phone-qr .qr { max-width: 100%; height: auto; }
 .update-notes { padding: 12px 18px 14px; border-radius: var(--r-md); background: var(--shelf); font-size: var(--t-sm); color: var(--ash); }
 .update-notes p + p { margin-top: 4px; }
 

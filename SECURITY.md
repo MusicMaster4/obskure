@@ -30,7 +30,9 @@ The sign-in screen offers 30 days of trust, checked by default. Anyone with acce
 
 ## Android
 
-The link key authorizes encrypted copies and remote locks. Anyone who has the key can read copies obtained with it. The desktop prompts for the master password and a new code before showing the key. The phone protects its copy key with Android Keystore and requires device credentials or a strong biometric. A separate key for lock messages can be used while locked. Someone who controls Android, knows the screen lock or has access to its unlocked app can read the local passwords. Android may keep decrypted data in managed memory until collection. Capture protection does not stop every accessibility service or a compromised OS.
+The desktop prompts for the master password and a new authenticator code before displaying a single-use QR invitation. Keep it private. Anyone who can reach the PC and scan the code before you can claim the link and receive an encrypted copy with its keys. The invitation expires after two minutes. Closing the form or locking cancels an unused invitation. Android decodes the image locally.
+
+The resulting link authorizes encrypted copies and remote locks. The phone protects its copy key with Android Keystore and requires device credentials or a strong biometric. A separate key for lock messages can be used while locked. Someone who controls Android, knows the screen lock or has access to its unlocked app can read the local passwords. Android may keep decrypted data in managed memory until collection. Capture protection does not stop every accessibility service or a compromised OS.
 
 Locking a remote device requires communication. The PC must run Obskure and the phone needs a route to it. Pending requests can be delayed by sleep, Android job scheduling, connectivity loss, storage failures or force stop. Unlinking or changing keys cannot erase passwords already copied. Revoke exposed logins at the affected services.
 

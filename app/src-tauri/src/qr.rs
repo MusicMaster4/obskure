@@ -1,4 +1,4 @@
-//! The authenticator QR code as the UI draws it: one string of 0 and 1 per row, dark
+//! An authenticator or phone QR code as the UI draws it: one string of 0 and 1 per row, dark
 //! modules as 1, no quiet zone.
 
 use qrcode::{Color, EcLevel, QrCode};

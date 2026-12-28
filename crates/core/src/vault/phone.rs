@@ -1,8 +1,6 @@
 //! A one-way copy of current passwords. No vault key, authenticator, notes or history.
 use super::Vault;
-use crate::{
-    crypto, sealed::Field, store, DeviceSecret, Env, Error, RecoveryGroups, RecoveryKey, Result,
-};
+use crate::{crypto, sealed::Field, store, DeviceSecret, Env, Error, RecoveryKey, Result};
 use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -12,6 +10,37 @@ use zeroize::Zeroizing;
 
 const LIMIT: usize = 16 * 1024 * 1024;
 const INFO: &[u8] = b"obskure/phone/v1";
+
+/// One temporary credential, never persisted. The phone receives its long-term
+/// credential only after authenticating the pairing request.
+pub struct PhoneInvite {
+    auth: Zeroizing<[u8; 32]>,
+    wrap: Zeroizing<[u8; 32]>,
+    vault: [u8; 16],
+    issued: u64,
+}
+
+impl PhoneInvite {
+    pub fn key(&self) -> &[u8; 32] {
+        &self.auth
+    }
+
+    pub fn valid_at(&self, now: u64) -> bool {
+        (self.issued..self.issued.saturating_add(2 * crate::clock::MINUTE)).contains(&now)
+    }
+}
+
+fn encrypt(key: &[u8; 32], data: &[u8]) -> Result<Vec<u8>> {
+    let nonce = crypto::random_array::<12>()?;
+    let cipher = Aes256Gcm::new(key.into());
+    let mut out = nonce.to_vec();
+    out.extend(
+        cipher
+            .encrypt((&nonce).into(), data)
+            .map_err(|_| Error::Corrupt)?,
+    );
+    Ok(out)
+}
 
 /// This key can request a lock or an encrypted copy. It cannot read that copy.
 pub struct PhoneLink {
@@ -60,26 +89,44 @@ impl Vault {
         Ok(secret)
     }
 
-    /// Showing a new link requires both factors, even on a remembered PC.
-    pub fn link_phone(
+    /// A QR code contains a fresh invitation, never the persistent link credential.
+    pub fn invite_phone(
         &mut self,
-        path: &Path,
         password: &str,
         code: &str,
-    ) -> Result<(PhoneLink, RecoveryGroups)> {
+    ) -> Result<(PhoneInvite, Zeroizing<String>)> {
         self.usable()?;
         self.check_password(password)?;
         self.check_code(code)?;
+        let token = RecoveryKey::generate()?;
+        let invite = PhoneInvite {
+            auth: derive(token.bytes(), b"invite-auth"),
+            wrap: derive(token.bytes(), b"invite-wrap"),
+            vault: self.core.header.vault_id.0,
+            issued: self.core.env.now(),
+        };
+        Ok((invite, token.text()))
+    }
+
+    /// Called only for an authenticated claim. Build the copy before changing the link.
+    pub fn accept_phone(&self, path: &Path, invite: &PhoneInvite) -> Result<(PhoneLink, Vec<u8>)> {
+        self.usable()?;
+        if !invite.valid_at(self.core.env.now()) || invite.vault != self.core.header.vault_id.0 {
+            return Err(Error::Expired);
+        }
         let id = crypto::random_array()?;
         let secret = self.phone_secret(&id)?;
         let key = derive(secret.as_ref(), b"auth");
         let auth = DeviceSecret::from_slice(key.as_ref()).map_err(|_| Error::Device)?;
+        let link = PhoneLink { id, auth };
+        let mut response = encrypt(&invite.wrap, secret.as_ref())?;
+        response.extend(self.phone_copy(&link)?);
         let mut file = id.to_vec();
         file.extend(
             self.core
                 .env
                 .device()
-                .seal(&auth)
+                .seal(&link.auth)
                 .map_err(|_| Error::Device)?,
         );
         store::save(path, &file, None, |saved| {
@@ -89,7 +136,7 @@ impl Vault {
                 Err(Error::Corrupt)
             }
         })?;
-        Ok((PhoneLink { id, auth }, RecoveryKey::display_groups(secret)))
+        Ok((link, response))
     }
 
     pub fn phone_copy(&self, link: &PhoneLink) -> Result<Vec<u8>> {
@@ -122,15 +169,7 @@ impl Vault {
             count += 1;
         }
         data[8..12].copy_from_slice(&count.to_be_bytes());
-        let nonce = crypto::random_array::<12>()?;
-        let cipher = Aes256Gcm::new((&*key).into());
-        let mut copy = nonce.to_vec();
-        copy.extend(
-            cipher
-                .encrypt((&nonce).into(), data.as_slice())
-                .map_err(|_| Error::Corrupt)?,
-        );
-        Ok(copy)
+        encrypt(&key, data.as_slice())
     }
 }
 
@@ -138,6 +177,19 @@ impl Vault {
 mod tests {
     use super::*;
     use crate::vault::tests::{login, Fixture, PW, PW2};
+
+    #[test]
+    fn unclaimed_codes_expire_without_creating_a_link() {
+        let (f, mut v) = Fixture::new();
+        let path = f.dir.join("phone.link");
+        let (invite, _) = v.invite_phone(PW, &f.next_code()).unwrap();
+        f.clock.advance(120_000);
+        assert!(matches!(
+            v.accept_phone(&path, &invite),
+            Err(Error::Expired)
+        ));
+        assert!(!path.exists());
+    }
 
     #[test]
     fn current_passwords_only_and_new_vault_keys_break_the_link() {
@@ -154,16 +206,27 @@ mod tests {
             .unwrap();
         v.delete_item(&old.id).unwrap();
         let path = f.dir.join("phone.link");
-        assert!(v.link_phone(&path, "incorrect", &f.next_code()).is_err());
+        assert!(v.invite_phone("incorrect", &f.next_code()).is_err());
         assert!(!path.exists());
-        let (link, groups) = v.link_phone(&path, PW, &f.next_code()).unwrap();
+        let (invite, token) = v.invite_phone(PW, &f.next_code()).unwrap();
+        assert!(!path.exists());
+        let (link, response) = v.accept_phone(&path, &invite).unwrap();
+        let token = RecoveryKey::parse(&token).unwrap();
+        let wrap = derive(token.bytes(), b"invite-wrap");
+        let secret = Zeroizing::new(
+            Aes256Gcm::new((&*wrap).into())
+                .decrypt(response[..12].try_into().unwrap(), &response[12..48])
+                .unwrap(),
+        );
+        let key = derive(&secret, b"copy");
+        let cipher = Aes256Gcm::new((&*key).into());
+        assert!(cipher
+            .decrypt(response[48..60].try_into().unwrap(), &response[60..])
+            .is_ok());
         let loaded = PhoneLink::load(&f.env, &path).unwrap();
         assert!(PhoneLink::load(&f.other_computer(), &path).is_err());
         let data = v.phone_copy(&loaded).unwrap();
         assert_ne!(data, v.phone_copy(&link).unwrap());
-        let secret = RecoveryKey::parse(&groups.as_strs().join("")).unwrap();
-        let key = derive(secret.bytes(), b"copy");
-        let cipher = Aes256Gcm::new((&*key).into());
         let plain = cipher
             .decrypt(data[..12].try_into().unwrap(), &data[12..])
             .unwrap();

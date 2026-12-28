@@ -48,7 +48,7 @@ The signing key is only available to the publish step, which runs on a fresh run
 
 ## Android
 
-Build with JDK 17, Android platform 35 and Build Tools 36.0.0. Run `bun scripts/android.mjs 1.0.1-testing.3` for an unsigned APK in `target/android`. The build uses the same version resolver as Windows. Stable uses package `dev.obskure.phone` and testing adds `.testing`. The code is (major * 10000 + minor * 100 + patch) * 1000 + beta iteration (0 on stable). Iterations above 999 fail the build.
+Build with JDK 17, Android platform 35, Build Tools 36.0.0 and curl. The build downloads ZXing Core 3.5.3 from Maven Central and verifies its pinned SHA-256 before compilation, including cached copies in `target/android/deps`. Run `bun scripts/android.mjs 1.0.1-testing.4` for an unsigned APK in `target/android`. The build uses the same version resolver as Windows. Stable uses package `dev.obskure.phone` and testing adds `.testing`. The code is (major * 10000 + minor * 100 + patch) * 1000 + beta iteration (0 on stable). Iterations above 999 fail the build.
 
 Android compares its version with the linked Windows build or its verified update offer, only within the same channel. Updates opens the fixed channel APK in the system browser, also available without a PC. Android enforces package signing continuity and blocks normal downgrades. The APK digest is included in the signed manifest for independent verification. Android does not itself verify minisign. Verify the first install with `apksigner verify --print-certs` and the certificate digest in IDS.md.
 

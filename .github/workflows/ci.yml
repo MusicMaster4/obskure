@@ -63,8 +63,9 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0"
           fi
           bun scripts/android.mjs 0.1.0 target/android/unsigned.apk
-          javac --release 11 -d target/android/test android/src/Wire.java android/tests/WireTest.java
-          java -cp target/android/test dev.obskure.phone.WireTest
+          QR=target/android/deps/core-3.5.3.jar
+          javac --release 11 -cp "$QR" -d target/android/test android/src/{Wire,Invite}.java android/tests/WireTest.java
+          java -cp "target/android/test:$QR" dev.obskure.phone.WireTest
 
       - name: Guard against networking
         run: bun scripts/guard.mjs --require-dist

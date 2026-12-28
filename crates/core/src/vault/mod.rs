@@ -33,7 +33,7 @@ pub use importing::{ImportPlan, ImportPreview};
 pub use locked::LockedVault;
 pub use open::{CopyField, RevealField, Vault};
 pub use pending::PendingVault;
-pub use phone::PhoneLink;
+pub use phone::{PhoneInvite, PhoneLink};
 pub use restore::Restore;
 pub use saving::{CheckAction, CheckResult, SavedLogin, Undo};
 pub use setup::{Setup, SetupConfirmed};

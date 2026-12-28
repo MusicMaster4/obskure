@@ -322,6 +322,7 @@ function validOtp(value: string): boolean {
 
 /** Every argument key used by a command in api.ts. */
 interface Args {
+  cancelOnly?: boolean;
   remember?: boolean;
   password: string;
   code: string;
@@ -949,10 +950,9 @@ class MockBackend {
       case "link_phone":
         this.requireUnlocked();
         this.checkCode(a.code);
-        this.phoneLinked = true;
-        this.emit("state", this.state());
-        return { address: "100.64.0.1", groups: Array(8).fill("TEST") };
+        return { qr: fakeQr("phone") };
       case "unlink_phone":
+        if (a.cancelOnly) return;
         this.requireUnlocked();
         this.phoneLinked = false;
         this.emit("state", this.state());

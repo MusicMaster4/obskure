@@ -250,8 +250,8 @@ export interface Api {
   recoverConfirm(a: { code: string }): Promise<void>;
 
   unlock(a: { password: string }): Promise<void>;
-  linkPhone(a: { password: string; code: string }): Promise<{ address: string; groups: string[] }>;
-  unlinkPhone(): Promise<void>;
+  linkPhone(a: { password: string; code: string }): Promise<{ qr: string[] }>;
+  unlinkPhone(a?: { cancelOnly: boolean }): Promise<void>;
   verifyCode(a: { code: string; remember?: boolean }): Promise<void>;
   lock(): Promise<void>;
   /** After `code_required`, before trying again. */

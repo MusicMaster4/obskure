@@ -174,6 +174,8 @@ describe("publishing", () => {
       const step = stepNamed(workflow.jobs.check, "Build Android");
       expect(step.run).toContain("scripts/android.mjs");
       expect(step.run).toContain("WireTest");
+      expect(step.run).toContain("$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager");
+      expect(step.run).not.toMatch(/^\s*sdkmanager /m);
     }
     expect(stepNamed(release.jobs.check, "Build Android").run).toContain("steps.version.outputs.version");
     const sign = stepNamed(publish, "Sign Android");

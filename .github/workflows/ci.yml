@@ -59,7 +59,9 @@ jobs:
       - name: Build Android
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-35" "build-tools;36.0.0"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;36.0.0"
+          fi
           bun scripts/android.mjs 0.1.0 target/android/unsigned.apk
           javac --release 11 -d target/android/test android/src/Wire.java android/tests/WireTest.java
           java -cp target/android/test dev.obskure.phone.WireTest
